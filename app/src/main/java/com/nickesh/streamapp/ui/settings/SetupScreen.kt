@@ -15,12 +15,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nickesh.streamapp.companion.CompanionCard
 import com.nickesh.streamapp.config.Config
 import com.nickesh.streamapp.ui.theme.Tokens
 import okhttp3.OkHttpClient
@@ -50,7 +52,7 @@ fun SetupScreen(http: OkHttpClient) {
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                "Stored encrypted on this device. Press OK on a field to type.",
+                "Stored encrypted on this device. Use the remote, or scan to type on your phone.",
                 color = Tokens.TextSecondary,
                 fontSize = 22.sp,
             )
@@ -64,5 +66,10 @@ fun SetupScreen(http: OkHttpClient) {
                 modifier = Modifier.width(FormWidth),
             )
         }
+        CompanionCard(
+            "Type on your phone",
+            "Scan with your phone's camera to open this same form, then paste or type.",
+            Modifier.align(Alignment.TopEnd).padding(top = Tokens.SafeV + 92.dp, end = Tokens.SafeH),
+        )
     }
 }

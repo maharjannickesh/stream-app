@@ -14,12 +14,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nickesh.streamapp.companion.CompanionCard
 import com.nickesh.streamapp.config.Config
 import com.nickesh.streamapp.home.MenuItem
 import com.nickesh.streamapp.home.NavHeight
@@ -62,6 +64,11 @@ fun SettingsScreen(http: OkHttpClient, onSelect: (MenuItem) -> Unit) {
                 onUp = { menuFocus.requestFocus() },
             )
         }
+        CompanionCard(
+            "Edit on your phone",
+            "Scan to open this form in your phone's browser — the easy way to paste a long key.",
+            Modifier.align(Alignment.TopEnd).padding(top = NavHeight + 18.dp, end = Tokens.SafeH),
+        )
         TopMenu(
             active = MenuItem.SETTINGS,
             menuFocus = menuFocus,

@@ -3,7 +3,7 @@ package com.nickesh.streamapp.ui.settings
 import com.nickesh.streamapp.config.AppConfig
 import java.util.Locale
 
-private val Languages = listOf("en", "es", "fr", "de", "it", "pt", "nl", "ar", "hi", "ne", "ja", "ko", "zh")
+internal val Languages = listOf("en", "es", "fr", "de", "it", "pt", "nl", "ar", "hi", "ne", "ja", "ko", "zh")
 
 /** What is saved: no stray spaces, and a server address the clients can use. */
 internal fun AppConfig.normalized(): AppConfig {
