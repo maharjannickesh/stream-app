@@ -2,6 +2,11 @@ package com.nickesh.streamapp.home
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -38,6 +43,9 @@ import com.nickesh.streamapp.ui.theme.Tokens
 import com.nickesh.streamapp.ui.tvFocusable
 
 enum class MenuItem { HOME, SERVICES, LIVE_TV, SEARCH, AI, SETTINGS }
+
+/** Height of the glass bar pinned to the top of the home screen. */
+val MenuBarHeight = 132.dp
 
 private fun icon(path: String): ImageVector =
     ImageVector.Builder(
@@ -93,7 +101,7 @@ fun TopMenu(
             .fillMaxWidth()
             .height(200.dp)
             .background(
-                Brush.verticalGradient(listOf(Tokens.Background.copy(alpha = 0.9f), Color.Transparent)),
+                Brush.verticalGradient(listOf(Tokens.Background.copy(alpha = 0.75f), Color.Transparent)),
             )
             .onFocusChanged { if (it.hasFocus) onFocused() }
             .onDpad { key ->
@@ -107,6 +115,18 @@ fun TopMenu(
                 }
             },
     ) {
+        // The glass bar itself: fill and a bottom hairline only, as it runs edge to edge.
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(MenuBarHeight)
+                .background(Tokens.GlassFill)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Tokens.GlassHighlight)))
+                .drawBehind {
+                    val line = 1.dp.toPx()
+                    drawRect(Tokens.GlassBorder, Offset(0f, size.height - line), Size(size.width, line))
+                },
+        )
         Row(
             Modifier.align(Alignment.TopCenter).padding(top = Tokens.SafeV),
             horizontalArrangement = Arrangement.spacedBy(20.dp),
@@ -147,23 +167,39 @@ private fun MenuButton(
     current: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val fill = if (current) Tokens.Text.copy(alpha = 0.18f) else Color.Transparent
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(Tokens.MenuItemRadius)
+    val content = if (current || focused) Tokens.Focus else Tokens.TextSecondary
     Row(
         modifier
             .height(60.dp)
-            .tvFocusable(onClick)
-            .background(fill, RoundedCornerShape(12.dp))
+            .onFocusChanged { focused = it.isFocused }
+            .tvFocusable(shape, onClick)
+            .then(
+                if (current) {
+                    Modifier
+                        .background(Tokens.Accent.copy(alpha = 0.2f), shape)
+                        .border(1.dp, Tokens.Accent.copy(alpha = 0.35f), shape)
+                } else {
+                    Modifier
+                },
+            )
             .padding(horizontal = 22.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Image(icon, contentDescription = label ?: "Settings", Modifier.size(30.dp), colorFilter = ColorFilter.tint(Tokens.Text))
+            Image(
+                icon,
+                contentDescription = label ?: "Settings",
+                Modifier.size(30.dp),
+                colorFilter = ColorFilter.tint(content),
+            )
             if (label != null) Spacer(Modifier.width(10.dp))
         }
         if (label != null) {
             Text(
                 label,
-                color = Tokens.Text,
+                color = content,
                 fontSize = 26.sp,
                 fontWeight = if (current) FontWeight.Bold else FontWeight.Medium,
             )

@@ -47,9 +47,11 @@ import com.nickesh.streamapp.ui.theme.Tokens
 import com.nickesh.streamapp.ui.tvFocusable
 import kotlin.math.roundToInt
 
-private val RowTop = 648.dp
-private val RowTopOpen = Tokens.SafeV
-private val PanelTop = 456.dp
+// At rest the row's label and cards end at 1017, inside the bottom safe area even when scaled.
+private val RowTop = 800.dp
+// With the panel open the row sits just under the pinned menu, and the panel under the row.
+private val RowTopOpen = MenuBarHeight + 12.dp
+private val PanelTop = 392.dp
 private val ScreenHeight = 1080.dp
 
 @Composable
@@ -140,15 +142,17 @@ private fun Home(
             onUp = { menuFocus.requestFocus() },
             onDown = { if (hasRow) thumbFocus.requestFocus() },
         )
-        TopMenu(
-            menuFocus = menuFocus,
-            onMenu = onMenu,
-            onFocused = { focused(Zone.MENU) },
-            onDown = {
-                if (hasSlides) playFocus.requestFocus() else if (hasRow) thumbFocus.requestFocus()
-            },
-        )
     }
+
+    // Outside the slideshow's layer, so the bar stays put while the preview panel is open.
+    TopMenu(
+        menuFocus = menuFocus,
+        onMenu = onMenu,
+        onFocused = { focused(Zone.MENU) },
+        onDown = {
+            if (hasSlides) playFocus.requestFocus() else if (hasRow) thumbFocus.requestFocus()
+        },
+    )
 
     val previewed = content.popular.getOrNull(state.thumb)
     if (panelShown && previewed != null) {
@@ -161,7 +165,8 @@ private fun Home(
                 }
                 .graphicsLayer { alpha = open.value }
                 .fillMaxWidth()
-                .height(ScreenHeight - PanelTop),
+                .height(ScreenHeight - PanelTop - Tokens.SafeV)
+                .padding(horizontal = Tokens.SafeH),
         )
     }
 
@@ -201,7 +206,7 @@ private fun Skeleton() {
             fontSize = 24.sp,
         )
         Row(Modifier.width(1728.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-            repeat(7) { SkeletonBlock(Modifier.size(Tokens.PosterW, Tokens.PosterH)) }
+            repeat(5) { SkeletonBlock(Modifier.size(Tokens.CardW, Tokens.CardH)) }
         }
     }
 }
@@ -222,8 +227,8 @@ private fun Failure(message: String, onRetry: () -> Unit) {
         Box(
             Modifier
                 .focusRequester(retryFocus)
-                .tvFocusable(onRetry)
-                .background(Tokens.Surface, RoundedCornerShape(12.dp))
+                .tvFocusable(RoundedCornerShape(Tokens.ButtonRadius + 8.dp), onRetry)
+                .background(Tokens.Surface, RoundedCornerShape(Tokens.ButtonRadius + 8.dp))
                 .padding(horizontal = 48.dp, vertical = 18.dp),
         ) {
             Text("Retry", color = Tokens.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold)

@@ -24,6 +24,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -46,13 +50,15 @@ import com.nickesh.streamapp.data.TitleDetails
 import com.nickesh.streamapp.data.TitleSummary
 import com.nickesh.streamapp.ui.Artwork
 import com.nickesh.streamapp.ui.NO_DESCRIPTION
+import com.nickesh.streamapp.ui.glass
 import com.nickesh.streamapp.ui.onDpad
 import com.nickesh.streamapp.ui.theme.Tokens
 import com.nickesh.streamapp.ui.tvFocusable
 import java.util.Locale
 
-val SlideshowHeight = 720.dp
+val SlideshowHeight = 1080.dp * Tokens.HeroFraction
 private const val CROSSFADE_MS = 800
+private val RingInset = 9.dp
 
 /** Year, genre and rating, then whatever [extra] adds; unknown parts are left out. */
 internal fun factsLine(t: TitleSummary, vararg extra: String?): String =
@@ -63,7 +69,7 @@ internal fun factsLine(t: TitleSummary, vararg extra: String?): String =
         *extra,
     ).joinToString("  ·  ")
 
-/** The top two thirds: trending titles, crossfading behind a fixed pair of buttons. */
+/** The top three quarters: trending titles, crossfading behind a fixed pair of buttons. */
 @OptIn(ExperimentalAnimationApi::class)
 @Composable
 fun Slideshow(
@@ -101,7 +107,7 @@ fun Slideshow(
         // The buttons sit outside the crossfade so that focus survives a slide change.
         Row(
             Modifier
-                .offset(x = Tokens.SafeH, y = 548.dp)
+                .offset(x = Tokens.SafeH, y = 664.dp)
                 .onFocusChanged { if (it.hasFocus) onFocused() },
             horizontalArrangement = Arrangement.spacedBy(24.dp),
         ) {
@@ -131,7 +137,7 @@ fun Slideshow(
             ) { onMore(current) }
         }
         Row(
-            Modifier.align(Alignment.TopEnd).offset(x = -Tokens.SafeH, y = 576.dp),
+            Modifier.align(Alignment.TopEnd).offset(x = -Tokens.SafeH, y = 692.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             repeat(slides.size) { dot ->
@@ -179,14 +185,14 @@ private fun Slide(title: PlayableTitle, logoUrl: String?) {
         )
         Column(
             Modifier
-                .height(528.dp)
+                .height(644.dp)
                 .padding(start = Tokens.SafeH)
                 .width(820.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom),
         ) {
             Text(
                 "TRENDING TODAY",
-                color = Tokens.Accent,
+                color = Tokens.TextSecondary,
                 fontSize = 22.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 3.sp,
@@ -233,7 +239,10 @@ private fun SlideTitle(title: String, logoUrl: String?) {
     }
 }
 
-/** The fill is inset so the focus border reads as a ring even around the accent button. */
+/**
+ * A pill whose fill is inset from the focus ring. Focusing darkens that gap, so the ring stands
+ * clear of the fill even on the near-white Play button.
+ */
 @Composable
 private fun SlideButton(
     label: String,
@@ -241,19 +250,21 @@ private fun SlideButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    var focused by remember { mutableStateOf(false) }
+    val outer = RoundedCornerShape(Tokens.ButtonRadius + RingInset)
+    val pill = RoundedCornerShape(Tokens.ButtonRadius)
     Box(
         modifier
-            .tvFocusable(onClick)
-            .padding(7.dp)
-            .background(
-                if (primary) Tokens.Accent else Tokens.Surface.copy(alpha = 0.9f),
-                RoundedCornerShape(8.dp),
-            )
-            .padding(horizontal = 34.dp, vertical = 12.dp),
+            .onFocusChanged { focused = it.isFocused }
+            .tvFocusable(outer, onClick)
+            .background(if (focused) Tokens.Background else Color.Transparent, outer)
+            .padding(RingInset)
+            .then(if (primary) Modifier.background(Tokens.Accent, pill) else Modifier.glass(pill))
+            .padding(horizontal = 36.dp, vertical = 12.dp),
     ) {
         Text(
             label,
-            color = if (primary) Tokens.Background else Tokens.Text,
+            color = if (primary) Tokens.AccentInk else Tokens.Text,
             fontSize = 26.sp,
             fontWeight = FontWeight.Bold,
         )

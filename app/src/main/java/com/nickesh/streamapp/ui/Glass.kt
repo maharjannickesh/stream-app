@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -12,12 +11,12 @@ import androidx.compose.ui.unit.dp
 import com.nickesh.streamapp.ui.theme.Tokens
 
 /**
- * Faux frosted glass: translucent fill, faint top highlight, hairline border and soft shadow.
- * Deliberately no blur, which the Chromecast GPU cannot afford.
+ * Faux frosted glass: translucent fill, faint top highlight and hairline border.
+ * Deliberately no blur, which the Chromecast GPU cannot afford, and no drop shadow, which shows
+ * through the translucent fill as a dark inner edge.
  */
 fun Modifier.glass(shape: Shape, strong: Boolean = false): Modifier =
-    shadow(8.dp, shape)
-        .clip(shape)
+    clip(shape)
         .background(if (strong) Tokens.GlassFillStrong else Tokens.GlassFill)
         .background(Brush.verticalGradient(0f to Tokens.GlassHighlight, 0.5f to Color.Transparent))
         .border(1.dp, Tokens.GlassBorder, shape)

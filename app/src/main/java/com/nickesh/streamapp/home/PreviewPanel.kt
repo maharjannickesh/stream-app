@@ -6,18 +6,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -28,9 +29,11 @@ import com.nickesh.streamapp.data.PlayableTitle
 import com.nickesh.streamapp.data.TitleDetails
 import com.nickesh.streamapp.ui.Artwork
 import com.nickesh.streamapp.ui.NO_DESCRIPTION
+import com.nickesh.streamapp.ui.glass
 import com.nickesh.streamapp.ui.theme.Tokens
 
 private const val CAST_SHOWN = 5
+private val PanelPadding = 48.dp
 
 /**
  * Read-only preview of [title], so nothing here takes focus. [details] arrives after the panel is
@@ -39,15 +42,22 @@ private const val CAST_SHOWN = 5
 @Composable
 fun PreviewPanel(title: PlayableTitle, details: TitleDetails?, modifier: Modifier = Modifier) {
     val summary = title.summary
-    Box(modifier) {
+    val shape = RoundedCornerShape(Tokens.PanelRadius)
+    Box(modifier.clip(shape)) {
+        // Faux glass needs something behind it: the backdrop shows faintly through the fill.
         Artwork(summary.backdropUrl, Modifier.fillMaxSize())
-        Box(Modifier.fillMaxSize().background(Tokens.Background.copy(alpha = 0.82f)))
+        Box(Modifier.fillMaxSize().glass(shape, strong = true))
         Box(
-            Modifier.fillMaxWidth().height(120.dp)
-                .background(Brush.verticalGradient(listOf(Tokens.Background, Tokens.Background.copy(alpha = 0f)))),
+            Modifier.fillMaxSize().background(
+                Brush.horizontalGradient(
+                    0f to Tokens.Background.copy(alpha = 0.75f),
+                    0.55f to Tokens.Background.copy(alpha = 0.5f),
+                    1f to Color.Transparent,
+                ),
+            ),
         )
         Column(
-            Modifier.fillMaxSize().padding(start = Tokens.SafeH, end = Tokens.SafeH, top = 16.dp),
+            Modifier.fillMaxSize().padding(horizontal = PanelPadding, vertical = 32.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text(
@@ -83,7 +93,7 @@ fun PreviewPanel(title: PlayableTitle, details: TitleDetails?, modifier: Modifie
         }
         Text(
             "Press OK for more",
-            Modifier.align(Alignment.BottomEnd).padding(end = Tokens.SafeH, bottom = Tokens.SafeV),
+            Modifier.align(Alignment.BottomEnd).padding(end = PanelPadding, bottom = 32.dp),
             color = Tokens.Accent,
             fontSize = 24.sp,
         )

@@ -15,6 +15,7 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -28,14 +29,17 @@ import com.nickesh.streamapp.ui.theme.Tokens
  * The one focus style: slightly larger, white focus ring and a soft glow. OK clicks. Put focus
  * requesters and key handlers before this in the chain.
  */
-fun Modifier.tvFocusable(onClick: () -> Unit): Modifier = composed {
+fun Modifier.tvFocusable(onClick: () -> Unit): Modifier =
+    tvFocusable(RoundedCornerShape(12.dp), onClick)
+
+/** As above, with the ring and glow following [shape]. */
+fun Modifier.tvFocusable(shape: Shape, onClick: () -> Unit): Modifier = composed {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (focused) Tokens.FocusScale else 1f,
         animationSpec = tween(Tokens.FocusMs, easing = EaseOut),
         label = "focusScale",
     )
-    val shape = RoundedCornerShape(12.dp)
     this
         .onFocusChanged { focused = it.isFocused }
         .graphicsLayer {

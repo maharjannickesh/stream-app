@@ -48,7 +48,10 @@ import com.nickesh.streamapp.ui.onDpad
 import com.nickesh.streamapp.ui.theme.Tokens
 import com.nickesh.streamapp.ui.tvFocusable
 
-/** The "Most Popular" posters. [thumbFocus] is attached to the poster at [state]'s thumb. */
+// Space around the cards so the focus glow is not cut off flat by the row's bounds.
+private val GlowRoom = 16.dp
+
+/** The "Most Popular" landscape cards. [thumbFocus] is attached to the card at [state]'s thumb. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PopularRow(
@@ -90,21 +93,22 @@ fun PopularRow(
     Column(modifier) {
         Text(
             "Most Popular",
-            Modifier.height(48.dp).padding(start = Tokens.SafeH),
+            Modifier.height(48.dp - GlowRoom).padding(start = Tokens.SafeH),
             color = Tokens.Text,
-            fontSize = 28.sp,
-            fontWeight = FontWeight.Bold,
+            fontSize = 26.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.5.sp,
         )
         CompositionLocalProvider(LocalBringIntoViewSpec provides keepInSafeArea) {
             LazyRow(
                 state = listState,
-                contentPadding = PaddingValues(horizontal = Tokens.SafeH),
+                contentPadding = PaddingValues(horizontal = Tokens.SafeH, vertical = GlowRoom),
                 horizontalArrangement = Arrangement.spacedBy(24.dp),
             ) {
                 itemsIndexed(titles, key = { _, t -> "${t.summary.kind}-${t.summary.tmdbId}" }) { i, title ->
                     Box(
                         Modifier
-                            .size(Tokens.PosterW, Tokens.PosterH)
+                            .size(Tokens.CardW, Tokens.CardH)
                             .then(if (i == state.thumb) Modifier.focusRequester(thumbFocus) else Modifier)
                             .onFocusChanged { if (it.isFocused) onFocused(i) }
                             .onDpad { key ->
@@ -117,11 +121,11 @@ fun PopularRow(
                                     else -> false
                                 }
                             }
-                            .tvFocusable { onOpen(title) },
+                            .tvFocusable(RoundedCornerShape(Tokens.CardRadius)) { onOpen(title) },
                     ) {
                         Artwork(
-                            title.summary.posterUrl,
-                            Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)),
+                            title.summary.backdropUrl ?: title.summary.posterUrl,
+                            Modifier.fillMaxSize().clip(RoundedCornerShape(Tokens.CardRadius)),
                             label = title.summary.title,
                         )
                         if (i == state.thumb) {
