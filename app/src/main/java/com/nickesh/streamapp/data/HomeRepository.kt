@@ -4,7 +4,9 @@ import java.util.logging.Logger
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 
+const val POPULAR_LIMIT = 10
 private const val MAX_SLIDES = 6
 private const val TMDB_FAILED = "Can't reach the movie database. Check the connection and try again."
 private const val PROVIDER_FAILED =
@@ -12,6 +14,7 @@ private const val PROVIDER_FAILED =
 private const val PROVIDER_REJECTED =
     "Your TV provider sign-in was rejected. Check your provider username and password."
 
+@Serializable
 data class HomeContent(val slides: List<PlayableTitle>, val popular: List<PlayableTitle>)
 
 sealed interface HomeLoad {
@@ -41,7 +44,7 @@ class HomeRepository(private val tmdb: TmdbClient, private val catalog: Provider
             HomeLoad.Ready(
                 HomeContent(
                     slides = matcher.playable(trending).take(MAX_SLIDES),
-                    popular = matcher.playable(popular),
+                    popular = matcher.playable(popular).take(POPULAR_LIMIT),
                 ),
             )
         }

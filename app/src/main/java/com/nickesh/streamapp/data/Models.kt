@@ -1,7 +1,10 @@
 package com.nickesh.streamapp.data
 
+import kotlinx.serialization.Serializable
+
 enum class Kind { MOVIE, SERIES }
 
+@Serializable
 data class TitleSummary(
     val tmdbId: Int,
     val kind: Kind,

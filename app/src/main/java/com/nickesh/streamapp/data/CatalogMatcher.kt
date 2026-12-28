@@ -1,6 +1,9 @@
 package com.nickesh.streamapp.data
 
+import kotlinx.serialization.Serializable
+
 /** A TMDB title the provider carries. [sources] is never empty, best quality first. */
+@Serializable
 data class PlayableTitle(val summary: TitleSummary, val sources: List<ProviderEntry>)
 
 private val QUALITY_ORDER = listOf("4K", "1080p", "720p", "SD")

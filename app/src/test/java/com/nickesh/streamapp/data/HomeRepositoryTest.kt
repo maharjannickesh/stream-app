@@ -117,6 +117,18 @@ class HomeRepositoryTest {
         assertEquals(listOf(2, 3, 1), content.popular.ids())
     }
 
+    @Test
+    fun load_capsPopularToTen() = runTest {
+        val ids = (1..15).toList()
+        val content = ready(
+            tmdb(trending = ids, popular = ids),
+            provider(*ids.toIntArray()),
+        )
+
+        assertEquals((1..10).toList(), content.popular.ids())
+        assertTrue(content.slides.size <= 6)
+    }
+
     private fun failingTmdb(error: Exception) = TmdbClient(http { throw error }, "key")
 
     private fun failingProvider(error: Exception) = catalog(http { throw error })
