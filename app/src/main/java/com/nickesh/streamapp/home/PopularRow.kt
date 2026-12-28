@@ -107,7 +107,12 @@ fun PopularRow(
         CompositionLocalProvider(LocalBringIntoViewSpec provides keepInSafeArea) {
             LazyRow(
                 state = listState,
-                contentPadding = PaddingValues(horizontal = Tokens.SafeH, vertical = GlowRoom),
+                contentPadding = PaddingValues(
+                    start = Tokens.SafeH,
+                    end = Tokens.SafeH,
+                    top = GlowRoom,
+                    bottom = 24.dp,
+                ),
                 horizontalArrangement = Arrangement.spacedBy(24.dp),
             ) {
                 itemsIndexed(titles, key = { _, t -> "${t.summary.kind}-${t.summary.tmdbId}" }) { i, title ->

@@ -20,3 +20,8 @@ fun Modifier.glass(shape: Shape, strong: Boolean = false): Modifier =
         .background(if (strong) Tokens.GlassFillStrong else Tokens.GlassFill)
         .background(Brush.verticalGradient(0f to Tokens.GlassHighlight, 0.5f to Color.Transparent))
         .border(1.dp, Tokens.GlassBorder, shape)
+
+/** Accent tint and hairline marking the selected or active pill, so it reads apart from plain glass. */
+fun Modifier.activeTint(shape: Shape): Modifier =
+    background(Tokens.Accent.copy(alpha = 0.2f), shape)
+        .border(1.dp, Tokens.Accent.copy(alpha = 0.35f), shape)

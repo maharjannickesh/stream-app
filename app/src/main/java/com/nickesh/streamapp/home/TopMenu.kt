@@ -6,7 +6,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.runtime.remember
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -38,6 +37,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nickesh.streamapp.ui.activeTint
 import com.nickesh.streamapp.ui.onDpad
 import com.nickesh.streamapp.ui.theme.Tokens
 import com.nickesh.streamapp.ui.tvFocusable
@@ -177,9 +177,7 @@ private fun MenuButton(
             .tvFocusable(shape, onClick)
             .then(
                 if (current) {
-                    Modifier
-                        .background(Tokens.Accent.copy(alpha = 0.2f), shape)
-                        .border(1.dp, Tokens.Accent.copy(alpha = 0.35f), shape)
+                    Modifier.activeTint(shape)
                 } else {
                     Modifier
                 },

@@ -2,7 +2,6 @@ package com.nickesh.streamapp.title
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
@@ -64,6 +63,7 @@ import com.nickesh.streamapp.ui.Artwork
 import com.nickesh.streamapp.ui.NO_DESCRIPTION
 import com.nickesh.streamapp.ui.PillButton
 import com.nickesh.streamapp.ui.SkeletonBlock
+import com.nickesh.streamapp.ui.activeTint
 import com.nickesh.streamapp.ui.glass
 import com.nickesh.streamapp.ui.onDpad
 import com.nickesh.streamapp.ui.theme.Tokens
@@ -320,7 +320,7 @@ private fun SeasonTabs(seasons: List<Int>, selected: Int, onSelect: (Int) -> Uni
                         .rowEnds(i, seasons.lastIndex)
                         .tvFocusable(PillShape) { onSelect(season) }
                         .focusFill(focused, PillShape)
-                        .then(if (season == selected) Modifier.selectedPill() else Modifier.glass(PillShape))
+                        .then(if (season == selected) Modifier.activeTint(PillShape) else Modifier.glass(PillShape))
                         .padding(horizontal = 26.dp, vertical = 12.dp),
                 ) {
                     Text(
@@ -427,11 +427,6 @@ private fun OtherSources(sources: List<ProviderEntry>, onPlay: (ProviderEntry) -
 /** The focus glow is a shadow, which shows through an item that paints nothing behind itself. */
 private fun Modifier.focusFill(focused: Boolean, shape: Shape): Modifier =
     if (focused) background(Tokens.Surface, shape) else this
-
-/** The season being shown: tinted like the active menu item, so it reads apart from plain glass. */
-private fun Modifier.selectedPill(): Modifier =
-    background(Tokens.Accent.copy(alpha = 0.2f), PillShape)
-        .border(1.dp, Tokens.Accent.copy(alpha = 0.35f), PillShape)
 
 @Composable
 private fun RowLabel(text: String) {
