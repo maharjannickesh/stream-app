@@ -38,6 +38,24 @@ class SettingsLogicTest {
     }
 
     @Test
+    fun `a save that only normalizes the stored values is no account change`() {
+        val stored = config.copy(xtreamHost = " http://tv.example/ ", xtreamUser = "user ", tmdbKey = " tmdb")
+        val saved = stored.normalized()
+
+        assertFalse(needsRebuild(stored, saved))
+        assertFalse(accountChanged(stored, saved))
+        assertFalse(serverChanged(stored, saved))
+    }
+
+    @Test
+    fun `only leaving a real server counts as a server change`() {
+        assertTrue(serverChanged(config, config.copy(xtreamHost = "http://other.example")))
+        assertFalse(serverChanged(config, config.copy(xtreamUser = "other")))
+        assertFalse(serverChanged(AppConfig(), config))
+        assertFalse(serverChanged(config.copy(xtreamHost = "  "), config))
+    }
+
+    @Test
     fun `secrets are masked`() {
         assertEquals("", mask("", showEnds = true))
         assertEquals("••••••••••", mask("hunter2", showEnds = false))

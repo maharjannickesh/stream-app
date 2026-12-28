@@ -17,14 +17,26 @@ internal fun AppConfig.normalized(): AppConfig {
     )
 }
 
+// What was stored may predate [normalized], so both sides go through it: a save that only tidies
+// a value is not a change.
+
 /** Whether the provider or TMDB clients built from [old] are out of date under [new]. */
 internal fun needsRebuild(old: AppConfig, new: AppConfig): Boolean =
-    accountChanged(old, new) || old.tmdbKey != new.tmdbKey
+    accountChanged(old, new) || old.normalized().tmdbKey != new.normalized().tmdbKey
 
 /** Whether what was cached from the provider under [old] no longer applies. */
-internal fun accountChanged(old: AppConfig, new: AppConfig): Boolean =
-    old.xtreamHost != new.xtreamHost || old.xtreamUser != new.xtreamUser ||
-        old.xtreamPass != new.xtreamPass
+internal fun accountChanged(old: AppConfig, new: AppConfig): Boolean {
+    val before = old.normalized()
+    val after = new.normalized()
+    return before.xtreamHost != after.xtreamHost || before.xtreamUser != after.xtreamUser ||
+        before.xtreamPass != after.xtreamPass
+}
+
+/** Whether [new] is another server than [old]'s. Having had no server does not count. */
+internal fun serverChanged(old: AppConfig, new: AppConfig): Boolean {
+    val before = old.normalized().xtreamHost
+    return before.isNotEmpty() && before != new.normalized().xtreamHost
+}
 
 /** A secret as dots; a long key keeps its ends so it can be told from another. */
 internal fun mask(value: String, showEnds: Boolean): String = when {

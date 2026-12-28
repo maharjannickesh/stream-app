@@ -56,7 +56,7 @@ private fun read(body: String): ConnectionResult {
     if (text("auth") != "1") return Rejected
     val status = text("status")
     return if (status == null || status.equals("Active", ignoreCase = true)) {
-        ConnectionResult(true, "Connected")
+        ConnectionResult(true, "Provider connected")
     } else {
         ConnectionResult(false, "Failed: account is ${status.lowercase()}")
     }

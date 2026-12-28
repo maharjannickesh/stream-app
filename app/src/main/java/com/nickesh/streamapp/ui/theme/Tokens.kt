@@ -12,6 +12,7 @@ object Tokens {
     val Accent = Color(0xFFE8ECF2) // frosted white
     val AccentInk = Color(0xFF0A0C11) // text/icons on Accent
     val Focus = Color(0xFFFFFFFF)
+    val Success = Color(0xFF8FD89F)
 
     // Faux glass: translucent fills only, never blur (weak TV GPU).
     val GlassFill = Color(0xFF141A24).copy(alpha = 0.55f)

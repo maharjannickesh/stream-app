@@ -55,6 +55,7 @@ import com.nickesh.streamapp.ui.settings.SettingsScreen
 import com.nickesh.streamapp.ui.settings.SetupScreen
 import com.nickesh.streamapp.ui.settings.accountChanged
 import com.nickesh.streamapp.ui.settings.needsRebuild
+import com.nickesh.streamapp.ui.settings.serverChanged
 import java.io.File
 import okhttp3.OkHttpClient
 
@@ -121,7 +122,7 @@ class MainActivity : ComponentActivity() {
             // Titles and stream ids from the old account would not play on the new one.
             val stale = mutableListOf("provider_catalog.json", "home_content.json")
             // Another server numbers its streams differently; the same one keeps progress.
-            if (config.xtreamHost != new.xtreamHost) stale += "resume.json"
+            if (serverChanged(config, new)) stale += "resume.json"
             stale.forEach { File(applicationContext.cacheDir, it).delete() }
         }
         // recreate() alone would keep the view models, and the old clients inside them.

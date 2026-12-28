@@ -57,7 +57,6 @@ import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
 private val RowShape = RoundedCornerShape(16.dp)
-private val Success = Color(0xFF8FD89F)
 // The column right of the fields, where Show sits.
 private val AsideWidth = 160.dp
 private const val REQUIRED = "Fill in the server URL, username, password and TMDB key first."
@@ -143,7 +142,7 @@ internal fun CredentialForm(
                 Text(
                     it.message,
                     Modifier.padding(start = 12.dp),
-                    color = if (it.ok) Success else Tokens.Text,
+                    color = if (it.ok) Tokens.Success else Tokens.Text,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
