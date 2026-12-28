@@ -2,6 +2,9 @@ package com.nickesh.streamapp.data
 
 import java.io.IOException
 import java.nio.file.Files
+import java.util.logging.Handler
+import java.util.logging.LogRecord
+import java.util.logging.Logger
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -13,6 +16,7 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -141,6 +145,30 @@ class HomeRepositoryTest {
 
             assertEquals(PROVIDER_FAILED, repository.load())
         }
+    }
+
+    @Test
+    fun load_failure_logsTheExceptionClassOnly() = runTest {
+        val logger = Logger.getLogger(HomeRepository::class.java.name)
+        val records = mutableListOf<LogRecord>()
+        val handler = object : Handler() {
+            override fun publish(record: LogRecord) {
+                records += record
+            }
+
+            override fun flush() = Unit
+            override fun close() = Unit
+        }
+        logger.addHandler(handler)
+        try {
+            HomeRepository(tmdb(), failingProvider(IOException("http://provider/?password=s3cret"))).load()
+        } finally {
+            logger.removeHandler(handler)
+        }
+
+        val record = records.single()
+        assertEquals("Home load failed: IOException", record.message)
+        assertNull(record.thrown)
     }
 
     @Test

@@ -101,6 +101,14 @@ class CatalogMatcherTest {
     }
 
     @Test
+    fun match_rawNameFallback_ignoresYearAndQualityTags() {
+        assertEquals(
+            listOf(1),
+            ids(title("It Chapter Two", year = "2019"), entry(1, "It - Chapter Two (2019) 4K", year = "2019")),
+        )
+    }
+
+    @Test
     fun match_cleanedTitleWinsOverRawName() {
         assertEquals(
             listOf(2),

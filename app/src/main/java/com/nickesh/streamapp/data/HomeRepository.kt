@@ -1,5 +1,6 @@
 package com.nickesh.streamapp.data
 
+import java.util.logging.Logger
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -47,7 +48,10 @@ class HomeRepository(private val tmdb: TmdbClient, private val catalog: Provider
             block()
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            // The class only: provider messages and URLs can carry the password.
+            Logger.getLogger(HomeRepository::class.java.name)
+                .warning("Home load failed: ${e::class.simpleName}")
             null
         }
 }

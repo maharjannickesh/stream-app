@@ -69,4 +69,11 @@ class NameTagsTest {
         assertEquals("IT", NameTags.language("It - Chapter Two"))
         assertEquals("Chapter Two", NameTags.cleanTitle("It - Chapter Two"))
     }
+
+    @Test
+    fun titleKeepingPrefix_stripsYearAndQualityOnly() {
+        assertEquals("It - Chapter Two", NameTags.titleKeepingPrefix("It - Chapter Two (2019) 4K"))
+        assertEquals("EN - Dune", NameTags.titleKeepingPrefix("EN - Dune (2021) 4K"))
+        assertEquals("Heat", NameTags.titleKeepingPrefix("4K| Heat [UHD] (1995)"))
+    }
 }

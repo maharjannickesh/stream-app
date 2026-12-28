@@ -34,6 +34,10 @@ object NameTags {
         return title.ifEmpty { rawName.trim() }
     }
 
+    /** [cleanTitle] without the prefix removal, for names whose "language code" is a title word. */
+    internal fun titleKeepingPrefix(rawName: String): String =
+        trailingYear.replace(withoutQuality(rawName), "").trimSeparators()
+
     /** The `(YYYY)` that ends the name once its other tags are gone. */
     internal fun year(rawName: String): String? =
         trailingYear.find(untagged(rawName))?.groupValues?.get(1)
@@ -43,7 +47,12 @@ object NameTags {
 
     /** The name without its language prefix and quality tokens. */
     private fun untagged(rawName: String): String {
-        var name = languageMatch(rawName)?.let { rawName.substring(it.range.last + 1) } ?: rawName
+        val name = languageMatch(rawName)?.let { rawName.substring(it.range.last + 1) } ?: rawName
+        return withoutQuality(name)
+    }
+
+    private fun withoutQuality(taggedName: String): String {
+        var name = taggedName
         qualities.forEach { (_, regex) -> name = regex.replace(name, "") }
         return name.replace(emptyBrackets, "").replace(spaces, " ").trimSeparators()
     }

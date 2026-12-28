@@ -7,7 +7,7 @@ private val QUALITY_ORDER = listOf("4K", "1080p", "720p", "SD")
 
 /**
  * Finds the provider's copies of a TMDB title. A tmdbId match wins outright. Only entries the
- * provider gave no tmdbId are matched by name, and by the raw name if the cleaned one finds nothing,
+ * provider gave no tmdbId are matched by name, and with the prefix kept if the cleaned name finds nothing,
  * since cleaning can take a leading title word ("It - ...") for a language prefix.
  */
 class CatalogMatcher(entries: List<ProviderEntry>) {
@@ -19,7 +19,7 @@ class CatalogMatcher(entries: List<ProviderEntry>) {
         val (identified, unidentified) = entries.partition { it.tmdbId != null }
         byId = identified.groupBy { it.kind to it.tmdbId }
         byTitle = unidentified.groupBy { it.kind to normalize(NameTags.cleanTitle(it.rawName)) }
-        byRawName = unidentified.groupBy { it.kind to normalize(it.rawName) }
+        byRawName = unidentified.groupBy { it.kind to normalize(NameTags.titleKeepingPrefix(it.rawName)) }
     }
 
     fun match(t: TitleSummary): List<ProviderEntry> {
