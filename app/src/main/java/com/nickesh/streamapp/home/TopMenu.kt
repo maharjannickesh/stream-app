@@ -69,11 +69,11 @@ private val GearIcon = icon(
 
 /**
  * The floating menu: the section group centred, AI and Settings in the right corner.
- * [homeFocus] lands on the item last opened, which is Home until another one is.
+ * [menuFocus] lands on the item last opened, until focus moves down out of the menu; then on Home.
  */
 @Composable
 fun TopMenu(
-    homeFocus: FocusRequester,
+    menuFocus: FocusRequester,
     onMenu: (MenuItem) -> Unit,
     onFocused: () -> Unit,
     onDown: () -> Unit,
@@ -86,7 +86,7 @@ fun TopMenu(
         onMenu(item)
     }
     fun Modifier.landing(item: MenuItem) =
-        if (item == opened) focusRequester(homeFocus) else this
+        if (item == opened) focusRequester(menuFocus) else this
 
     Box(
         modifier
@@ -98,7 +98,10 @@ fun TopMenu(
             .onFocusChanged { if (it.hasFocus) onFocused() }
             .onDpad { key ->
                 when (key) {
-                    Key.DirectionDown -> true.also { onDown() }
+                    Key.DirectionDown -> true.also {
+                        opened = MenuItem.HOME
+                        onDown()
+                    }
                     Key.DirectionUp -> true
                     else -> false
                 }

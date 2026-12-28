@@ -72,7 +72,7 @@ fun PlayerScreen(url: String, label: String, onExit: () -> Unit) {
         AndroidView(
             factory = {
                 PlayerView(it).apply {
-                    keepScreenOn = true
+                    keepScreenOnWhilePlaying(player)
                     setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                     setErrorMessageProvider { error ->
                         android.util.Pair.create(
@@ -107,4 +107,16 @@ fun PlayerScreen(url: String, label: String, onExit: () -> Unit) {
             )
         }
     }
+}
+
+/** Lets the TV sleep once playback is paused, over or failed. Buffering still counts as playing. */
+private fun View.keepScreenOnWhilePlaying(player: Player) {
+    fun update() {
+        keepScreenOn = player.playWhenReady &&
+            (player.playbackState == Player.STATE_BUFFERING || player.playbackState == Player.STATE_READY)
+    }
+    player.addListener(object : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) = update()
+    })
+    update()
 }

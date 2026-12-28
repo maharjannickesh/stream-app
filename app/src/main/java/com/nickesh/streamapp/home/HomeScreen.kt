@@ -126,7 +126,7 @@ private fun Home(
             onDown = { if (hasRow) thumbFocus.requestFocus() },
         )
         TopMenu(
-            homeFocus = menuFocus,
+            menuFocus = menuFocus,
             onMenu = onMenu,
             onFocused = { focused(Zone.MENU) },
             onDown = {
