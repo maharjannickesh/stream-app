@@ -34,6 +34,15 @@ class AppConfigTest {
     }
 
     @Test
+    fun toString_redactsSecrets() {
+        val secret = AppConfig("http://host", "user", "s3cretPass", "s3cretTmdb", "s3cretWyzie")
+
+        assertFalse(secret.toString().contains("s3cret"))
+        assertTrue(secret.toString().contains("xtreamPass=••••"))
+        assertTrue(AppConfig().toString().contains("xtreamPass=,"))
+    }
+
+    @Test
     fun json_roundTrips() {
         val json = Json.encodeToString(AppConfig.serializer(), full)
 

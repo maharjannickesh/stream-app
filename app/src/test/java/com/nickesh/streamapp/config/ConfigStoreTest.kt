@@ -1,7 +1,10 @@
 package com.nickesh.streamapp.config
 
+import java.io.CharConversionException
 import java.io.IOException
+import java.security.GeneralSecurityException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 private class FakeBacking : ConfigBacking {
@@ -9,7 +12,7 @@ private class FakeBacking : ConfigBacking {
     var writes = 0
     var resets = 0
     var failReads = false
-    var failWrites = false
+    var writeFailure: Exception? = null
     var brokenUntilReset = false
 
     override fun read(): String? {
@@ -18,7 +21,8 @@ private class FakeBacking : ConfigBacking {
     }
 
     override fun write(value: String) {
-        if (failWrites || brokenUntilReset) throw IOException("cannot write")
+        if (brokenUntilReset) throw GeneralSecurityException("cannot encrypt")
+        writeFailure?.let { throw it }
         writes++
         values["config"] = value
     }
@@ -93,7 +97,7 @@ class ConfigStoreTest {
 
     @Test
     fun load_seedCannotBeWritten_stillReturnsSeed() {
-        backing.failWrites = true
+        backing.writeFailure = IOException("disk full")
 
         assertEquals(seed, store().load(seed))
     }
@@ -109,9 +113,39 @@ class ConfigStoreTest {
     }
 
     @Test
-    fun save_cannotWrite_doesNotThrow() {
-        backing.failWrites = true
-
+    fun save_ioFailure_doesNotResetAndKeepsOldValue() {
         store().save(saved)
+        backing.writeFailure = IOException("disk full")
+
+        store().save(seed)
+
+        assertEquals(0, backing.resets)
+        assertEquals(saved, store().load(AppConfig()))
+    }
+
+    @Test
+    fun save_uncommittedWrite_doesNotReset() {
+        store().save(saved)
+        backing.writeFailure = IllegalStateException("Config was not written")
+
+        store().save(seed)
+
+        assertEquals(0, backing.resets)
+        assertEquals(saved, store().load(AppConfig()))
+    }
+
+    @Test
+    fun openFailure_corruptKeyset_isASecurityFailure() {
+        class InvalidProtocolBufferException : IOException()
+
+        assertTrue(openFailure(InvalidProtocolBufferException()) is GeneralSecurityException)
+        assertTrue(openFailure(CharConversionException()) is GeneralSecurityException)
+    }
+
+    @Test
+    fun openFailure_plainIoError_isUnchanged() {
+        val error = IOException("disk full")
+
+        assertEquals(error, openFailure(error))
     }
 }

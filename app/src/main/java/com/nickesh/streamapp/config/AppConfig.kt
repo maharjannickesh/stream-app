@@ -15,4 +15,10 @@ data class AppConfig(
     val isConfigured: Boolean
         get() = xtreamHost.isNotBlank() && xtreamUser.isNotBlank() &&
             xtreamPass.isNotBlank() && tmdbKey.isNotBlank()
+
+    override fun toString(): String =
+        "AppConfig(xtreamHost=$xtreamHost, xtreamUser=$xtreamUser, xtreamPass=${redact(xtreamPass)}, " +
+            "tmdbKey=${redact(tmdbKey)}, wyzieKey=${redact(wyzieKey)}, subtitleLang=$subtitleLang)"
+
+    private fun redact(secret: String) = if (secret.isBlank()) "" else "••••"
 }

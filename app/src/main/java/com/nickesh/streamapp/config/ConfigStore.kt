@@ -5,6 +5,9 @@ import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.nickesh.streamapp.BuildConfig
+import java.io.CharConversionException
+import java.io.IOException
+import java.security.GeneralSecurityException
 import java.security.KeyStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,7 +22,7 @@ internal interface ConfigBacking {
     /** Null only when nothing has been saved; a value that cannot be read throws. */
     fun read(): String?
     fun write(value: String)
-    /** Throws away storage that can no longer be written. */
+    /** Throws away storage that can no longer be opened or encrypted. */
     fun reset()
 }
 
@@ -50,9 +53,10 @@ internal class ConfigStore(private val backing: ConfigBacking) {
         val value = json.encodeToString(AppConfig.serializer(), config)
         try {
             backing.write(value)
-        } catch (_: Exception) {
-            // A lost keystore key would otherwise block every save. The new value replaces
-            // everything stored, so starting over loses nothing that is still wanted.
+        } catch (e: Exception) {
+            // Anything else, such as a full disk, may pass: keep what is stored.
+            if (e !is GeneralSecurityException && e !is SecurityException) return
+            // A lost keystore key would otherwise block every save.
             try {
                 backing.reset()
                 backing.write(value)
@@ -63,17 +67,34 @@ internal class ConfigStore(private val backing: ConfigBacking) {
     }
 }
 
+/**
+ * Marks a corrupt keyset, which Tink reports as an [IOException], as the security failure it is.
+ * Matched by name because Tink is not on the compile classpath.
+ */
+internal fun openFailure(error: IOException): Exception =
+    if (error is CharConversionException || error.javaClass.simpleName == "InvalidProtocolBufferException") {
+        GeneralSecurityException("Corrupt keyset", error)
+    } else {
+        error
+    }
+
 /** Opened on first use, and again after a failure. */
 private class EncryptedBacking(private val context: Context) : ConfigBacking {
     private var opened: SharedPreferences? = null
 
-    private fun prefs(): SharedPreferences = opened ?: EncryptedSharedPreferences.create(
-        context,
-        PREFS_FILE,
-        MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-    ).also { opened = it }
+    private fun prefs(): SharedPreferences = opened ?: open().also { opened = it }
+
+    private fun open(): SharedPreferences = try {
+        EncryptedSharedPreferences.create(
+            context,
+            PREFS_FILE,
+            MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+        )
+    } catch (e: IOException) {
+        throw openFailure(e)
+    }
 
     override fun read(): String? = prefs().getString(PREFS_KEY, null)
 
