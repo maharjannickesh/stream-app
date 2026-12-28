@@ -208,6 +208,19 @@ class XtreamClientTest {
     }
 
     @Test
+    fun request_rejectedSignIn_throwsAuthExceptionNamingOnlyTheStatus() {
+        for (code in listOf(401, 403)) {
+            server.enqueue(MockResponse().setResponseCode(code))
+
+            val error = assertThrows(XtreamAuthException::class.java) {
+                kotlinx.coroutines.runBlocking { client.vodStreams() }
+            }
+
+            assertEquals("Xtream get_vod_streams failed: HTTP $code", error.message)
+        }
+    }
+
+    @Test
     fun catalog_usesCacheWithin24h_andRefetchesAfter() = runTest {
         serveLists()
         var time = 1_000_000L

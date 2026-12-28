@@ -9,6 +9,8 @@ private const val MAX_SLIDES = 6
 private const val TMDB_FAILED = "Can't reach the movie database. Check the connection and try again."
 private const val PROVIDER_FAILED =
     "Can't reach your TV provider. Check the connection and try again."
+private const val PROVIDER_REJECTED =
+    "Your TV provider sign-in was rejected. Check your provider username and password."
 
 data class HomeContent(val slides: List<PlayableTitle>, val popular: List<PlayableTitle>)
 
@@ -24,7 +26,15 @@ class HomeRepository(private val tmdb: TmdbClient, private val catalog: Provider
     suspend fun load(): HomeLoad {
         val (trending, popular) = attempt { tmdb.trendingToday() to tmdb.popular() }
             ?: return HomeLoad.Failed(TMDB_FAILED)
-        val entries = attempt { catalog.entries() } ?: return HomeLoad.Failed(PROVIDER_FAILED)
+        var rejected = false
+        val entries = attempt {
+            try {
+                catalog.entries()
+            } catch (e: XtreamAuthException) {
+                rejected = true
+                throw e
+            }
+        } ?: return HomeLoad.Failed(if (rejected) PROVIDER_REJECTED else PROVIDER_FAILED)
         // Indexing tens of thousands of entries is too slow for the caller's thread.
         return withContext(Dispatchers.Default) {
             val matcher = CatalogMatcher(entries)

@@ -18,8 +18,19 @@ class CatalogMatcher(entries: List<ProviderEntry>) {
     init {
         val (identified, unidentified) = entries.partition { it.tmdbId != null }
         byId = identified.groupBy { it.kind to it.tmdbId }
-        byTitle = unidentified.groupBy { it.kind to normalize(NameTags.cleanTitle(it.rawName)) }
-        byRawName = unidentified.groupBy { it.kind to normalize(NameTags.titleKeepingPrefix(it.rawName)) }
+        val titles = HashMap<Pair<Kind, String>, MutableList<ProviderEntry>>()
+        val rawNames = HashMap<Pair<Kind, String>, MutableList<ProviderEntry>>()
+        for (entry in unidentified) {
+            val cleaned = normalize(NameTags.cleanTitle(entry.rawName))
+            titles.getOrPut(entry.kind to cleaned) { mutableListOf() }.add(entry)
+            // The two names differ only when a prefix was taken off, and this is far too slow
+            // to work out for every entry just to find that they agree.
+            if (NameTags.language(entry.rawName) == null) continue
+            val raw = normalize(NameTags.titleKeepingPrefix(entry.rawName))
+            if (raw != cleaned) rawNames.getOrPut(entry.kind to raw) { mutableListOf() }.add(entry)
+        }
+        byTitle = titles
+        byRawName = rawNames
     }
 
     fun match(t: TitleSummary): List<ProviderEntry> {

@@ -178,7 +178,13 @@ private fun Skeleton() {
         SkeletonBlock(Modifier.size(520.dp, 80.dp))
         SkeletonBlock(Modifier.size(320.dp, 32.dp))
         SkeletonBlock(Modifier.size(760.dp, 72.dp))
-        SkeletonBlock(Modifier.padding(bottom = 62.dp).size(360.dp, 64.dp))
+        SkeletonBlock(Modifier.size(360.dp, 64.dp))
+        Text(
+            "Loading your library… the first time can take a minute.",
+            modifier = Modifier.padding(bottom = 6.dp),
+            color = Tokens.TextSecondary,
+            fontSize = 24.sp,
+        )
         Row(Modifier.width(1728.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             repeat(7) { SkeletonBlock(Modifier.size(Tokens.PosterW, Tokens.PosterH)) }
         }

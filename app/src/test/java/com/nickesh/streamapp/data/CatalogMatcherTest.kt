@@ -125,6 +125,13 @@ class CatalogMatcherTest {
     }
 
     @Test
+    fun match_entryWhoseCleanedAndRawNamesAgree_isMatchedByTheCleanedName() {
+        assertEquals(NameTags.cleanTitle("Dune (2021) 4K"), NameTags.titleKeepingPrefix("Dune (2021) 4K"))
+
+        assertEquals(listOf(1), ids(title("Dune"), entry(1, "Dune (2021) 4K", year = "2021")))
+    }
+
+    @Test
     fun match_titlesWithNothingToCompare_neverMatch() {
         assertEquals(emptyList<Int>(), ids(title(""), entry(1, "***")))
     }

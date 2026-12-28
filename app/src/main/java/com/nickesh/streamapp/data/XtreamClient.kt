@@ -42,6 +42,9 @@ data class ProviderEpisode(
 
 private const val DEFAULT_CONTAINER = "mp4"
 
+/** The provider refused the username or password. */
+class XtreamAuthException(message: String) : IOException(message)
+
 /**
  * Xtream Codes API. The password is part of every request and stream URL, so no exception thrown
  * here carries a URL, a response body or a parser message (which quotes the body).
@@ -107,7 +110,11 @@ class XtreamClient(
             query.forEach { (name, value) -> addQueryParameter(name, value) }
         }.build()
         http.newCall(Request.Builder().url(url).build()).execute().use { response ->
-            if (!response.isSuccessful) throw IOException("Xtream $action failed: HTTP ${response.code}")
+            if (!response.isSuccessful) {
+                val message = "Xtream $action failed: HTTP ${response.code}"
+                throw if (response.code == 401 || response.code == 403) XtreamAuthException(message)
+                else IOException(message)
+            }
             try {
                 parse(response.body!!.byteStream())
             } catch (_: SerializationException) {

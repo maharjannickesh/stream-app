@@ -148,6 +148,18 @@ class HomeRepositoryTest {
     }
 
     @Test
+    fun load_providerRejectsSignIn_saysSo() = runTest {
+        val rejected = failingProvider(XtreamAuthException("Xtream get_vod_streams failed: HTTP 401"))
+
+        assertEquals(
+            HomeLoad.Failed(
+                "Your TV provider sign-in was rejected. Check your provider username and password.",
+            ),
+            HomeRepository(tmdb(), rejected).load(),
+        )
+    }
+
+    @Test
     fun load_failure_logsTheExceptionClassOnly() = runTest {
         val logger = Logger.getLogger(HomeRepository::class.java.name)
         val records = mutableListOf<LogRecord>()
