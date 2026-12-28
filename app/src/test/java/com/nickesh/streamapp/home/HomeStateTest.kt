@@ -1,0 +1,163 @@
+package com.nickesh.streamapp.home
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class HomeStateTest {
+    private fun start() = initialHomeState(slideCount = 6, popularCount = 10, nowMs = 0)
+
+    private fun HomeState.tick(nowMs: Long) = reduce(this, HomeEvent.Tick(nowMs))
+
+    private fun HomeState.focus(zone: Zone, thumb: Int = 0, nowMs: Long) =
+        reduce(this, HomeEvent.Focus(zone, thumb, nowMs))
+
+    private fun HomeState.step(delta: Int, nowMs: Long) = reduce(this, HomeEvent.SlideStep(delta, nowMs))
+
+    private fun openPanel() = start().focus(Zone.ROW, thumb = 0, nowMs = 0).tick(3000)
+
+    @Test
+    fun initial_focusOnSlideshow() {
+        val s = start()
+        assertEquals(Zone.SLIDESHOW, s.zone)
+        assertEquals(0, s.slide)
+        assertEquals(0, s.thumb)
+        assertNull(s.thumbFocusedAtMs)
+        assertFalse(s.panelOpen)
+    }
+
+    @Test
+    fun initial_noSlides_focusOnRow() {
+        val s = initialHomeState(slideCount = 0, popularCount = 10, nowMs = 100)
+        assertEquals(Zone.ROW, s.zone)
+        assertEquals(100L, s.thumbFocusedAtMs)
+        assertFalse(s.tick(3099).panelOpen)
+        assertTrue(s.tick(3100).panelOpen)
+        assertEquals(0, s.tick(20_000).slide)
+    }
+
+    @Test
+    fun tick_advancesSlideAfter8000ms_andWraps() {
+        var s = start().tick(8000)
+        assertEquals(1, s.slide)
+        for (i in 2..5) s = s.tick(8000L * i)
+        assertEquals(5, s.slide)
+        assertEquals(0, s.tick(48_000).slide)
+    }
+
+    @Test
+    fun tick_at7999_doesNotAdvance() {
+        assertEquals(0, start().tick(7999).slide)
+    }
+
+    @Test
+    fun slideStep_resetsAdvanceTimer_andWraps() {
+        val back = start().step(-1, nowMs = 5000)
+        assertEquals(5, back.slide)
+        assertEquals(5, back.tick(12_999).slide)
+        assertEquals(0, back.tick(13_000).slide)
+        assertEquals(0, back.step(1, nowMs = 6000).slide)
+    }
+
+    @Test
+    fun dwell_opensPanelAt3000ms() {
+        val s = start().focus(Zone.ROW, thumb = 2, nowMs = 1000).tick(4000)
+        assertTrue(s.panelOpen)
+        assertEquals(2, s.thumb)
+    }
+
+    @Test
+    fun dwell_at2999_staysClosed() {
+        assertFalse(start().focus(Zone.ROW, thumb = 2, nowMs = 1000).tick(3999).panelOpen)
+    }
+
+    @Test
+    fun movingThumbBefore3000_restartsTimer() {
+        val moved = start()
+            .focus(Zone.ROW, thumb = 0, nowMs = 0)
+            .focus(Zone.ROW, thumb = 1, nowMs = 2500)
+        val early = moved.tick(3100)
+        assertFalse(early.panelOpen)
+        val later = early.tick(5500)
+        assertTrue(later.panelOpen)
+        assertEquals(1, later.thumb)
+    }
+
+    @Test
+    fun fastTravel_neverOpensForStaleThumb() {
+        var s = start()
+        for (i in 0..5) s = s.focus(Zone.ROW, thumb = i, nowMs = i * 200L).tick(i * 200L)
+        s = s.tick(3100)
+        assertFalse(s.panelOpen)
+        assertEquals(5, s.thumb)
+        assertEquals(1000L, s.thumbFocusedAtMs)
+    }
+
+    @Test
+    fun refocusingSameThumb_keepsTimer() {
+        val s = start()
+            .focus(Zone.ROW, thumb = 1, nowMs = 0)
+            .focus(Zone.ROW, thumb = 1, nowMs = 2000)
+        assertTrue(s.tick(3000).panelOpen)
+    }
+
+    @Test
+    fun panelOpen_movingThumb_staysOpenImmediately() {
+        val s = openPanel().focus(Zone.ROW, thumb = 1, nowMs = 3100)
+        assertTrue(s.panelOpen)
+        assertEquals(1, s.thumb)
+    }
+
+    @Test
+    fun panelOpen_pausesAutoAdvance() {
+        val open = openPanel()
+        val later = open.tick(23_000)
+        assertEquals(open.slide, later.slide)
+        assertTrue(later.panelOpen)
+    }
+
+    @Test
+    fun afterPanelCloses_slideGetsFullInterval() {
+        val s = openPanel().tick(23_000).focus(Zone.SLIDESHOW, nowMs = 23_100)
+        assertEquals(0, s.tick(30_999).slide)
+        assertEquals(1, s.tick(31_000).slide)
+    }
+
+    @Test
+    fun closePanel_returnsToRowClosed_andRestartsDwell() {
+        val closed = reduce(openPanel().focus(Zone.ROW, thumb = 4, nowMs = 3500), HomeEvent.ClosePanel)
+        assertEquals(Zone.ROW, closed.zone)
+        assertEquals(4, closed.thumb)
+        assertFalse(closed.panelOpen)
+        // ClosePanel carries no time, so the dwell restarts on the next tick.
+        val armed = closed.tick(10_000)
+        assertFalse(armed.panelOpen)
+        assertFalse(armed.tick(12_999).panelOpen)
+        assertTrue(armed.tick(13_000).panelOpen)
+    }
+
+    @Test
+    fun focusLeavingRow_closesPanel_andClearsDwell() {
+        for (zone in listOf(Zone.MENU, Zone.SLIDESHOW)) {
+            val s = openPanel().focus(Zone.ROW, thumb = 3, nowMs = 3100).focus(zone, nowMs = 3200)
+            assertEquals(zone, s.zone)
+            assertEquals(3, s.thumb)
+            assertFalse(s.panelOpen)
+            assertNull(s.thumbFocusedAtMs)
+            assertFalse(s.tick(20_000).panelOpen)
+        }
+    }
+
+    @Test
+    fun dwellProgress_runsFromZeroToOne_onlyWhileDwelling() {
+        val s = start().focus(Zone.ROW, thumb = 0, nowMs = 1000)
+        assertEquals(0f, s.dwellProgress(1000), 0f)
+        assertEquals(0.5f, s.dwellProgress(2500), 0.001f)
+        assertEquals(1f, s.dwellProgress(9000), 0f)
+        assertEquals(0f, s.dwellProgress(500), 0f)
+        assertEquals(0f, start().dwellProgress(9000), 0f)
+        assertEquals(0f, s.tick(4000).dwellProgress(4000), 0f)
+    }
+}
