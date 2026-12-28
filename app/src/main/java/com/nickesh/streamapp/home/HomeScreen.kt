@@ -30,7 +30,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -42,6 +47,7 @@ import com.nickesh.streamapp.data.HomeLoad
 import com.nickesh.streamapp.data.PlayableTitle
 import com.nickesh.streamapp.ui.PillButton
 import com.nickesh.streamapp.ui.SkeletonBlock
+import com.nickesh.streamapp.ui.onDpad
 import com.nickesh.streamapp.ui.theme.Tokens
 import kotlin.math.roundToInt
 
@@ -61,12 +67,67 @@ fun HomeScreen(
     onSelect: (MenuItem) -> Unit,
 ) {
     val load by vm.load.collectAsStateWithLifecycle()
+    val content = (load as? HomeLoad.Ready)?.content
+    val menuFocus = remember { FocusRequester() }
+    val playFocus = remember { FocusRequester() }
+    val thumbFocus = remember { FocusRequester() }
+    val retryFocus = remember { FocusRequester() }
+    var navFocused by remember { mutableStateOf(false) }
+    // A key was pressed on the nav while there was no content, so the focus there is the user's own.
+    var navUsed by remember { mutableStateOf(false) }
+    val userOnNav = { navUsed && navFocused }
+
+    // The skeleton has nothing to focus, so the nav takes it.
+    if (load == HomeLoad.Loading) {
+        LaunchedEffect(Unit) {
+            withFrameNanos {}
+            menuFocus.requestFocus()
+        }
+    }
+
     Box(Modifier.fillMaxSize().background(Tokens.Background)) {
         when (val current = load) {
             HomeLoad.Loading -> Skeleton()
-            is HomeLoad.Failed -> Failure(current.message, vm::retry)
-            is HomeLoad.Ready -> Home(vm, current.content, onOpenTitle, onPlay, active, onSelect)
+            is HomeLoad.Failed -> Failure(
+                current.message,
+                retryFocus,
+                userOnNav,
+                onUp = { menuFocus.requestFocus() },
+                onRetry = {
+                    navUsed = false
+                    vm.retry()
+                },
+            )
+            is HomeLoad.Ready -> Home(
+                vm, current.content, onOpenTitle, onPlay,
+                menuFocus, playFocus, thumbFocus, userOnNav,
+            )
         }
+        // One nav for every state, so whatever it has focused stays put when the content arrives.
+        // Outside the slideshow's layer, so it also stays put while the preview panel is open.
+        TopMenu(
+            active = active,
+            menuFocus = menuFocus,
+            onSelect = onSelect,
+            onFocused = {
+                if (content != null) {
+                    vm.send(HomeEvent.Focus(Zone.MENU, nowMs = SystemClock.elapsedRealtime()))
+                }
+            },
+            onDown = {
+                when {
+                    content == null -> if (load is HomeLoad.Failed) retryFocus.requestFocus()
+                    content.slides.isNotEmpty() -> playFocus.requestFocus()
+                    content.popular.isNotEmpty() -> thumbFocus.requestFocus()
+                }
+            },
+            modifier = Modifier
+                .onFocusChanged { navFocused = it.hasFocus }
+                .onPreviewKeyEvent {
+                    if (content == null && it.type == KeyEventType.KeyDown) navUsed = true
+                    false
+                },
+        )
     }
 }
 
@@ -76,14 +137,13 @@ private fun Home(
     content: HomeContent,
     onOpenTitle: (PlayableTitle) -> Unit,
     onPlay: (PlayableTitle) -> Unit,
-    active: MenuItem,
-    onSelect: (MenuItem) -> Unit,
+    menuFocus: FocusRequester,
+    playFocus: FocusRequester,
+    thumbFocus: FocusRequester,
+    userOnNav: () -> Boolean,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val details by vm.details.collectAsStateWithLifecycle()
-    val menuFocus = remember { FocusRequester() }
-    val playFocus = remember { FocusRequester() }
-    val thumbFocus = remember { FocusRequester() }
     val hasSlides = content.slides.isNotEmpty()
     val hasRow = content.popular.isNotEmpty()
 
@@ -103,6 +163,12 @@ private fun Home(
             Zone.ROW -> hasRow
         }
         if (focusPlaced && stillThere) return@LaunchedEffect
+        // The user got to the nav while this was loading: leave them there.
+        if (!focusPlaced && userOnNav()) {
+            focused(Zone.MENU)
+            focusPlaced = true
+            return@LaunchedEffect
+        }
         val target = when {
             saved.zone == Zone.ROW && hasRow -> thumbFocus
             saved.zone == Zone.SLIDESHOW && hasSlides -> playFocus
@@ -143,17 +209,6 @@ private fun Home(
             onDown = { if (hasRow) thumbFocus.requestFocus() },
         )
     }
-
-    // Outside the slideshow's layer, so the nav stays put while the preview panel is open.
-    TopMenu(
-        active = active,
-        menuFocus = menuFocus,
-        onSelect = onSelect,
-        onFocused = { focused(Zone.MENU) },
-        onDown = {
-            if (hasSlides) playFocus.requestFocus() else if (hasRow) thumbFocus.requestFocus()
-        },
-    )
 
     val previewed = content.popular.getOrNull(state.thumb)
     if (panelShown && previewed != null) {
@@ -213,11 +268,16 @@ private fun Skeleton() {
 }
 
 @Composable
-private fun Failure(message: String, onRetry: () -> Unit) {
-    val retryFocus = remember { FocusRequester() }
+private fun Failure(
+    message: String,
+    retryFocus: FocusRequester,
+    userOnNav: () -> Boolean,
+    onUp: () -> Unit,
+    onRetry: () -> Unit,
+) {
     LaunchedEffect(Unit) {
         withFrameNanos {}
-        retryFocus.requestFocus()
+        if (!userOnNav()) retryFocus.requestFocus()
     }
     Column(
         Modifier.fillMaxSize().padding(horizontal = Tokens.SafeH),
@@ -225,6 +285,12 @@ private fun Failure(message: String, onRetry: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(message, color = Tokens.Text, fontSize = 30.sp, textAlign = TextAlign.Center)
-        PillButton("Retry", Modifier.focusRequester(retryFocus), onClick = onRetry)
+        PillButton(
+            "Retry",
+            Modifier
+                .focusRequester(retryFocus)
+                .onDpad { key -> (key == Key.DirectionUp).also { if (it) onUp() } },
+            onClick = onRetry,
+        )
     }
 }

@@ -112,7 +112,10 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        BackHandler(enabled = stack.size > 1, onBack = back)
+        // Back unstacks, then goes Home from another section, and only on Home leaves the app.
+        BackHandler(enabled = stack.size > 1 || section != MenuItem.HOME) {
+            if (stack.size > 1) back() else navigator.selectSection(MenuItem.HOME)
+        }
         saved.SaveableStateProvider(stateKey(top)) {
             when (top) {
                 Screen.Home -> HomeScreen(
