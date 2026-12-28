@@ -14,6 +14,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -65,7 +69,7 @@ private val GearIcon = icon(
 
 /**
  * The floating menu: the section group centred, AI and Settings in the right corner.
- * [homeFocus] lands on Home, the current section.
+ * [homeFocus] lands on the item last opened, which is Home until another one is.
  */
 @Composable
 fun TopMenu(
@@ -75,6 +79,15 @@ fun TopMenu(
     onDown: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Survives the menu leaving the screen, so Back from a section lands on the item that opened it.
+    var opened by rememberSaveable { mutableStateOf(MenuItem.HOME) }
+    fun open(item: MenuItem) {
+        opened = item
+        onMenu(item)
+    }
+    fun Modifier.landing(item: MenuItem) =
+        if (item == opened) focusRequester(homeFocus) else this
+
     Box(
         modifier
             .fillMaxWidth()
@@ -99,22 +112,26 @@ fun TopMenu(
                 "Home",
                 current = true,
                 // Focus must not escape off either end of the menu.
-                modifier = Modifier.focusRequester(homeFocus).onDpad { it == Key.DirectionLeft },
-            ) { onMenu(MenuItem.HOME) }
-            MenuButton("Services") { onMenu(MenuItem.SERVICES) }
-            MenuButton("Live TV") { onMenu(MenuItem.LIVE_TV) }
-            MenuButton("Search", icon = SearchIcon) { onMenu(MenuItem.SEARCH) }
+                modifier = Modifier.landing(MenuItem.HOME).onDpad { it == Key.DirectionLeft },
+            ) { open(MenuItem.HOME) }
+            MenuButton("Services", Modifier.landing(MenuItem.SERVICES)) { open(MenuItem.SERVICES) }
+            MenuButton("Live TV", Modifier.landing(MenuItem.LIVE_TV)) { open(MenuItem.LIVE_TV) }
+            MenuButton("Search", Modifier.landing(MenuItem.SEARCH), icon = SearchIcon) {
+                open(MenuItem.SEARCH)
+            }
         }
         Row(
             Modifier.align(Alignment.TopEnd).padding(top = Tokens.SafeV, end = Tokens.SafeH),
             horizontalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            MenuButton("AI", icon = SparkleIcon, tint = Tokens.AiAccent) { onMenu(MenuItem.AI) }
+            MenuButton("AI", Modifier.landing(MenuItem.AI), icon = SparkleIcon, tint = Tokens.AiAccent) {
+                open(MenuItem.AI)
+            }
             MenuButton(
                 null,
                 icon = GearIcon,
-                modifier = Modifier.onDpad { it == Key.DirectionRight },
-            ) { onMenu(MenuItem.SETTINGS) }
+                modifier = Modifier.landing(MenuItem.SETTINGS).onDpad { it == Key.DirectionRight },
+            ) { open(MenuItem.SETTINGS) }
         }
     }
 }

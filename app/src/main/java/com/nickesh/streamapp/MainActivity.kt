@@ -1,6 +1,10 @@
 package com.nickesh.streamapp
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -21,16 +25,20 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.nickesh.streamapp.data.HomeRepository
+import com.nickesh.streamapp.data.Kind
 import com.nickesh.streamapp.data.PlayableTitle
 import com.nickesh.streamapp.data.ProviderCatalog
 import com.nickesh.streamapp.data.TmdbClient
 import com.nickesh.streamapp.data.XtreamClient
 import com.nickesh.streamapp.home.HomeScreen
 import com.nickesh.streamapp.home.HomeViewModel
+import com.nickesh.streamapp.home.MenuItem
 import com.nickesh.streamapp.nav.Navigator
 import com.nickesh.streamapp.nav.Screen
+import com.nickesh.streamapp.player.PlayerScreen
 import com.nickesh.streamapp.title.TitleScreen
 import com.nickesh.streamapp.title.TitleViewModel
+import com.nickesh.streamapp.ui.PlaceholderScreen
 import okhttp3.OkHttpClient
 
 private const val DESIGN_WIDTH = 1920f
@@ -74,18 +82,42 @@ class MainActivity : ComponentActivity() {
         val top = stack.last()
         val open = { title: PlayableTitle -> navigator.push(Screen.Title(title)) }
 
-        BackHandler(enabled = stack.size > 1) {
-            if (navigator.pop()) saved.removeState(stateKey(top))
+        val back: () -> Unit = { if (navigator.pop()) saved.removeState(stateKey(top)) }
+        val play = { url: String, label: String -> navigator.push(Screen.Player(url, label)) }
+        // The slideshow's Play. A series has no one thing to play, so it opens its page.
+        val playSlide = { title: PlayableTitle ->
+            when (title.summary.kind) {
+                Kind.MOVIE -> title.sources.firstOrNull()
+                    ?.let { play(xtream.movieUrl(it), title.summary.title) }
+                    ?: Unit
+                Kind.SERIES -> open(title)
+            }
         }
+
+        BackHandler(enabled = stack.size > 1, onBack = back)
         saved.SaveableStateProvider(stateKey(top)) {
             when (top) {
-                // Playing and the menu do nothing until their screens exist.
-                Screen.Home -> HomeScreen(home, onOpenTitle = open, onPlay = {}, onMenu = {})
+                Screen.Home -> HomeScreen(
+                    home,
+                    onOpenTitle = open,
+                    onPlay = playSlide,
+                    onMenu = { if (it != MenuItem.HOME) navigator.push(Screen.Placeholder(it)) },
+                )
                 is Screen.Title -> key(stateKey(top)) {
-                    TitleScreen(titleViewModel(top.title), onPlay = { _, _ -> }, onTrailer = {})
+                    TitleScreen(titleViewModel(top.title), onPlay = play, onTrailer = ::openTrailer)
                 }
-                is Screen.Placeholder, is Screen.Player -> Unit
+                is Screen.Placeholder -> PlaceholderScreen(top.item)
+                is Screen.Player -> PlayerScreen(top.url, top.label, onExit = back)
             }
+        }
+    }
+
+    private fun openTrailer(youtubeKey: String) {
+        val url = Uri.parse("https://www.youtube.com/watch?v=${Uri.encode(youtubeKey)}")
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, url))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, "No app available to play the trailer.", Toast.LENGTH_LONG).show()
         }
     }
 
