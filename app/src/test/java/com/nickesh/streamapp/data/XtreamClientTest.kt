@@ -198,6 +198,14 @@ class XtreamClientTest {
     }
 
     @Test
+    fun resumeUrl_matchesTheUrlItWasSavedFrom() {
+        val client = XtreamClient(OkHttpClient(), "http://h:80", "u", "p")
+
+        assertEquals("http://h:80/movie/u/p/7.mkv", client.resumeUrl(ResumeKind.MOVIE, 7, "mkv"))
+        assertEquals("http://h:80/series/u/p/101.mp4", client.resumeUrl(ResumeKind.EPISODE, 101, "mp4"))
+    }
+
+    @Test
     fun episodeUrl_format_toleratesTrailingSlash_andEncodesCredentials() {
         val client = XtreamClient(OkHttpClient(), "http://h:80/", "u", "a/b c")
 

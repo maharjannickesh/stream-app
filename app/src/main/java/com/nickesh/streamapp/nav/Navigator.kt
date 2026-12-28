@@ -1,6 +1,7 @@
 package com.nickesh.streamapp.nav
 
 import com.nickesh.streamapp.data.PlayableTitle
+import com.nickesh.streamapp.data.ResumeItem
 import com.nickesh.streamapp.home.MenuItem
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -10,7 +11,8 @@ sealed interface Screen {
     object Home : Screen
     data class Title(val title: PlayableTitle) : Screen
     data class Placeholder(val item: MenuItem) : Screen
-    data class Player(val url: String, val label: String) : Screen {
+    /** [resume] is what progress is saved under; null saves none. */
+    data class Player(val url: String, val label: String, val resume: ResumeItem?) : Screen {
         // The url carries the provider password.
         override fun toString() = "Player(label=$label)"
     }

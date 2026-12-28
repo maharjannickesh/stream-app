@@ -30,8 +30,11 @@ import com.nickesh.streamapp.data.HomeRepository
 import com.nickesh.streamapp.data.Kind
 import com.nickesh.streamapp.data.PlayableTitle
 import com.nickesh.streamapp.data.ProviderCatalog
+import com.nickesh.streamapp.data.ResumeItem
+import com.nickesh.streamapp.data.ResumeStore
 import com.nickesh.streamapp.data.TmdbClient
 import com.nickesh.streamapp.data.XtreamClient
+import com.nickesh.streamapp.data.movieResume
 import com.nickesh.streamapp.home.HomeScreen
 import com.nickesh.streamapp.home.HomeViewModel
 import com.nickesh.streamapp.home.MenuItem
@@ -58,6 +61,7 @@ class MainActivity : ComponentActivity() {
         XtreamClient(http, BuildConfig.XTREAM_HOST, BuildConfig.XTREAM_USER, BuildConfig.XTREAM_PASS)
     }
     private val nav: NavViewModel by viewModels()
+    private val resumeStore by lazy { ResumeStore(applicationContext.cacheDir) }
     private val home: HomeViewModel by viewModels {
         viewModelFactory {
             initializer {
@@ -101,12 +105,14 @@ class MainActivity : ComponentActivity() {
         val open = { title: PlayableTitle -> navigator.push(Screen.Title(title)) }
 
         val back: () -> Unit = { if (navigator.pop()) saved.removeState(stateKey(top)) }
-        val play = { url: String, label: String -> navigator.push(Screen.Player(url, label)) }
+        val play = { url: String, label: String, resume: ResumeItem? ->
+            navigator.push(Screen.Player(url, label, resume))
+        }
         // The slideshow's Play. A series has no one thing to play, so it opens its page.
         val playSlide = { title: PlayableTitle ->
             when (title.summary.kind) {
                 Kind.MOVIE -> title.sources.firstOrNull()
-                    ?.let { play(xtream.movieUrl(it), title.summary.title) }
+                    ?.let { play(xtream.movieUrl(it), title.summary.title, movieResume(title.summary, it)) }
                     ?: Unit
                 Kind.SERIES -> open(title)
             }
@@ -132,7 +138,8 @@ class MainActivity : ComponentActivity() {
                     active = section,
                     onSelect = navigator::selectSection,
                 )
-                is Screen.Player -> PlayerScreen(top.url, top.label, onExit = back)
+                is Screen.Player ->
+                    PlayerScreen(top.url, top.label, top.resume, resumeStore, onExit = back)
             }
         }
     }

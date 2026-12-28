@@ -40,7 +40,7 @@ data class ProviderEpisode(
     val container: String,
 )
 
-private const val DEFAULT_CONTAINER = "mp4"
+internal const val DEFAULT_CONTAINER = "mp4"
 
 /** The provider refused the username or password. */
 class XtreamAuthException(message: String) : IOException(message)
@@ -81,6 +81,15 @@ class XtreamClient(
         streamUrl("movie", entry.id, entry.container ?: DEFAULT_CONTAINER)
 
     fun episodeUrl(ep: ProviderEpisode): String = streamUrl("series", ep.id, ep.container)
+
+    /** The stream URL of a saved [ResumeItem], which keeps only these parts of it. */
+    fun resumeUrl(kind: ResumeKind, streamId: Int, container: String): String {
+        val type = when (kind) {
+            ResumeKind.MOVIE -> "movie"
+            ResumeKind.EPISODE -> "series"
+        }
+        return streamUrl(type, streamId, container)
+    }
 
     // Built by hand: HttpUrl would drop an explicit default port from the host.
     private fun streamUrl(type: String, id: Int, container: String) =

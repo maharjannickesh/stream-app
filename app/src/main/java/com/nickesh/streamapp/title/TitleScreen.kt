@@ -58,7 +58,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nickesh.streamapp.data.CastMember
 import com.nickesh.streamapp.data.Kind
 import com.nickesh.streamapp.data.ProviderEntry
+import com.nickesh.streamapp.data.ProviderEpisode
+import com.nickesh.streamapp.data.ResumeItem
 import com.nickesh.streamapp.data.TitleDetails
+import com.nickesh.streamapp.data.episodeResume
+import com.nickesh.streamapp.data.movieResume
 import com.nickesh.streamapp.ui.Artwork
 import com.nickesh.streamapp.ui.NO_DESCRIPTION
 import com.nickesh.streamapp.ui.PillButton
@@ -85,7 +89,7 @@ private val CardShape = RoundedCornerShape(Tokens.CardRadius)
 @Composable
 fun TitleScreen(
     vm: TitleViewModel,
-    onPlay: (url: String, label: String) -> Unit,
+    onPlay: (url: String, label: String, resume: ResumeItem) -> Unit,
     onTrailer: (youtubeKey: String) -> Unit,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -99,6 +103,17 @@ fun TitleScreen(
     val trailerKey = details.trailerYoutubeKey
     val canPlay = !isSeries || episodes != null
     val failed = isSeries && state.episodes == Episodes.Failed
+
+    val playMovie = { source: ProviderEntry ->
+        onPlay(vm.movieUrl(source), summary.title, movieResume(summary, source))
+    }
+    val playEpisode = { episode: ProviderEpisode ->
+        onPlay(
+            vm.episodeUrl(episode),
+            "${summary.title} · S${episode.season} E${episode.number}",
+            episodeResume(summary, episode),
+        )
+    }
 
     val playFocus = remember { FocusRequester() }
     val trailerFocus = remember { FocusRequester() }
@@ -179,7 +194,7 @@ fun TitleScreen(
                     ) {
                         if (!isSeries) {
                             PillButton("▶  Play", Modifier.focusRequester(playFocus), primary = true) {
-                                vm.title.sources.firstOrNull()?.let { onPlay(vm.movieUrl(it), summary.title) }
+                                vm.title.sources.firstOrNull()?.let(playMovie)
                             }
                         } else if (episodes != null) {
                             val target = episodes.bySeason.getValue(episodes.firstSeason).first()
@@ -188,7 +203,7 @@ fun TitleScreen(
                                 Modifier.focusRequester(playFocus),
                                 primary = true,
                             ) {
-                                onPlay(vm.episodeUrl(target), episodeLabel(summary.title, target.season, target.number))
+                                playEpisode(target)
                             }
                         } else if (state.episodes == Episodes.Loading) {
                             SkeletonBlock(Modifier.size(240.dp, 64.dp).clip(PillShape))
@@ -222,12 +237,7 @@ fun TitleScreen(
                             episodes = items,
                             focusedNumber = state.focusedEpisode,
                             onFocused = vm::focusEpisode,
-                            onPlay = {
-                                onPlay(
-                                    vm.episodeUrl(it.provider),
-                                    episodeLabel(summary.title, it.provider.season, it.provider.number),
-                                )
-                            },
+                            onPlay = { playEpisode(it.provider) },
                         )
                     }
                 }
@@ -239,14 +249,12 @@ fun TitleScreen(
 
                 val others = if (isSeries) emptyList() else vm.title.sources.drop(1)
                 if (others.isNotEmpty()) {
-                    OtherSources(others) { onPlay(vm.movieUrl(it), summary.title) }
+                    OtherSources(others, playMovie)
                 }
             }
         }
     }
 }
-
-private fun episodeLabel(title: String, season: Int, episode: Int) = "$title · S$season E$episode"
 
 @Composable
 private fun Backdrop(url: String?) {

@@ -8,9 +8,11 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.json.encodeToStream
 
-private const val STARTED_MIN = 0.03f
+internal const val STARTED_MIN = 0.03f
 private const val DONE = 0.95f
 private const val MAX = 10
+// More than [MAX], so entries too barely started to show are not lost at once.
+private const val KEPT = 50
 
 private const val TMDB_IMAGES = "https://image.tmdb.org/t/p/"
 private const val TMDB_MARK = "tmdb:"
@@ -27,6 +29,7 @@ data class ResumeItem(
     val backdropUrl: String?,
     val subLabel: String?, // e.g. "S1 · E3" for an episode, null for a movie
     val streamId: Int, // provider stream id to rebuild the play URL at play time
+    val container: String, // the stream's file extension, the other half of that URL
     val season: Int? = null,
     val episode: Int? = null,
     val positionMs: Long,
@@ -52,6 +55,10 @@ class ResumeStore(cacheDir: File) {
         val others = read().filterNot { it.key == item.key }
         write(if (item.progress >= DONE) others else others + item)
     }
+
+    /** The entry under [key], however far into it playback got. */
+    @Synchronized
+    fun find(key: String): ResumeItem? = read().find { it.key == key }
 
     @Synchronized
     fun remove(key: String) {
@@ -79,7 +86,7 @@ class ResumeStore(cacheDir: File) {
     }
 
     private fun write(items: List<ResumeItem>) {
-        val stored = items.map {
+        val stored = items.sortedByDescending { it.updatedAt }.take(KEPT).map {
             it.copy(posterUrl = shorten(it.posterUrl), backdropUrl = shorten(it.backdropUrl))
         }
         val temp = File(file.path + ".tmp")

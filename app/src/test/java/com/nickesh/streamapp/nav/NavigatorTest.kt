@@ -15,7 +15,7 @@ class NavigatorTest {
             emptyList(),
         ),
     )
-    private val player = Screen.Player("http://example.invalid/a", "A")
+    private val player = Screen.Player("http://example.invalid/a", "A", resume = null)
 
     @Test
     fun selectSection_leavesOnlyThatSection() {

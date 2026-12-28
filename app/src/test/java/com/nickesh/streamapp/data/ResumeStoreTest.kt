@@ -32,6 +32,7 @@ class ResumeStoreTest {
         backdropUrl = "https://image.tmdb.org/t/p/w1280/b$id.jpg",
         subLabel = null,
         streamId = id * 10,
+        container = "mkv",
         positionMs = positionMs,
         durationMs = 1_000,
         updatedAt = updatedAt,
@@ -101,14 +102,26 @@ class ResumeStoreTest {
     @Test
     fun fileHoldsNoUrlOrPassword() {
         store.upsert(item(1))
-        store.upsert(item(2, posterUrl = "http://host:8080/movie/user/password/2.mkv"))
+        val stream = "http://host:8080/movie/user/password/2.mkv"
+        store.upsert(item(2, posterUrl = stream).copy(backdropUrl = stream))
 
         val text = file.readText()
         assertFalse(text, text.contains("http"))
         assertFalse(text, text.contains("://"))
         assertFalse(text, text.contains("password"))
         // An address that is not a TMDB image is not kept at all.
-        assertNull(ResumeStore(cacheDir).inProgress().first().posterUrl)
+        val reread = ResumeStore(cacheDir).inProgress().first()
+        assertNull(reread.posterUrl)
+        assertNull(reread.backdropUrl)
+    }
+
+    @Test
+    fun onlyTheNewestFiftyAreKeptOnDisk() {
+        (1..60).forEach { store.upsert(item(it)) }
+
+        assertNull(store.find("movie-10"))
+        assertEquals(item(11), store.find("movie-11"))
+        assertEquals(item(60), store.find("movie-60"))
     }
 
     @Test

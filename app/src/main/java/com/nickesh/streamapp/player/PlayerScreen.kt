@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,14 +34,30 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
+import com.nickesh.streamapp.data.ResumeItem
+import com.nickesh.streamapp.data.ResumeStore
+import com.nickesh.streamapp.data.progressToSave
+import com.nickesh.streamapp.data.startPosition
 import com.nickesh.streamapp.ui.theme.Tokens
+import kotlinx.coroutines.delay
 
 private const val TAG = "PlayerScreen"
 
-/** A stand-in player with Media3's own controls. [url] carries the provider password. */
+private const val SAVE_EVERY_MS = 5_000L
+
+/**
+ * A stand-in player with Media3's own controls. [url] carries the provider password. With a
+ * [resume] item, playback starts where it was left and the place is saved as it goes.
+ */
 @OptIn(UnstableApi::class)
 @Composable
-fun PlayerScreen(url: String, label: String, onExit: () -> Unit) {
+fun PlayerScreen(
+    url: String,
+    label: String,
+    resume: ResumeItem?,
+    store: ResumeStore,
+    onExit: () -> Unit,
+) {
     val context = LocalContext.current
     val player = remember(url) {
         // Media3 logs load errors with their messages, which can quote the url.
@@ -57,14 +74,43 @@ fun PlayerScreen(url: String, label: String, onExit: () -> Unit) {
                         android.util.Log.w(TAG, "Playback failed: ${error.errorCodeName}")
                     }
                 })
-                setMediaItem(MediaItem.fromUri(url))
+                // A small file, read here so that playback never starts from the wrong place.
+                val start = resume?.let { startPosition(it, store.find(it.key)) } ?: 0
+                setMediaItem(MediaItem.fromUri(url), start)
                 playWhenReady = true
                 prepare()
             }
     }
-    DisposableEffect(player) { onDispose { player.release() } }
+    // Written on this thread: the file is small, and Home must find it written when it comes back.
+    fun save() {
+        if (resume == null) return
+        // An idle player failed or never started, and its position says nothing.
+        if (player.playbackState == Player.STATE_IDLE) return
+        progressToSave(
+            resume,
+            store.find(resume.key),
+            player.currentPosition,
+            player.duration,
+            System.currentTimeMillis(),
+        )?.let(store::upsert)
+    }
+    DisposableEffect(player) {
+        onDispose {
+            save()
+            player.release()
+        }
+    }
+    LaunchedEffect(player) {
+        while (true) {
+            delay(SAVE_EVERY_MS)
+            if (player.isPlaying) save()
+        }
+    }
     // Otherwise the sound carries on after the TV's Home button.
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.pause() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        player.pause()
+        save()
+    }
     BackHandler(onBack = onExit)
 
     var controlsShown by remember { mutableStateOf(false) }
