@@ -105,6 +105,17 @@ class HomeViewModelTest {
     }
 
     @Test
+    fun cacheAbsent_emptyHome_isShownButNotCached() = runTest(dispatcher) {
+        val vm = viewModel(cache())
+        val empty = content(slides = emptyList(), popular = emptyList())
+        loaded.complete(HomeLoad.Ready(empty))
+        advanceUntilIdle()
+        assertEquals(HomeLoad.Ready(empty), vm.load.value)
+        assertEquals(0, cacheClockReads)
+        assertEquals(null, cache().read())
+    }
+
+    @Test
     fun refreshReady_swapsListsLive() = runTest(dispatcher) {
         val vm = viewModel(cacheHolding(old))
         advanceUntilIdle()

@@ -3,6 +3,7 @@ package com.nickesh.streamapp.home
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -115,7 +116,7 @@ private fun Home(
     // 0 is the slideshow home, 1 the open preview panel.
     val open = animateFloatAsState(
         targetValue = if (state.panelOpen) 1f else 0f,
-        animationSpec = tween(Tokens.PanelMs),
+        animationSpec = if (state.reduceMotion) snap() else tween(Tokens.PanelMs),
         label = "panel",
     )
     val panelShown by remember { derivedStateOf { open.value > 0f } }

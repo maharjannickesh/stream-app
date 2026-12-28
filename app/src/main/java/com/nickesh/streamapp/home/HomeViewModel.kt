@@ -103,7 +103,7 @@ class HomeViewModel(
                 val result = loadHome()
                 if (result is HomeLoad.Ready) show(result.content)
                 _load.value = result
-                if (result is HomeLoad.Ready) save(result.content)
+                if (result is HomeLoad.Ready && !result.content.isEmpty()) save(result.content)
             }
         }
     }
