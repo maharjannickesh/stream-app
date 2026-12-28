@@ -127,17 +127,50 @@ class HomeStateTest {
         assertEquals(1, s.tick(31_000).slide)
     }
 
+    private fun dismissedAtThumb2() = reduce(
+        start().focus(Zone.ROW, thumb = 2, nowMs = 0).tick(3000),
+        HomeEvent.ClosePanel,
+    )
+
     @Test
-    fun closePanel_returnsToRowClosed_andRestartsDwell() {
-        val closed = reduce(openPanel().focus(Zone.ROW, thumb = 4, nowMs = 3500), HomeEvent.ClosePanel)
-        assertEquals(Zone.ROW, closed.zone)
-        assertEquals(4, closed.thumb)
-        assertFalse(closed.panelOpen)
-        // ClosePanel carries no time, so the dwell restarts on the next tick.
-        val armed = closed.tick(10_000)
-        assertFalse(armed.panelOpen)
-        assertFalse(armed.tick(12_999).panelOpen)
-        assertTrue(armed.tick(13_000).panelOpen)
+    fun dwell_opensThePanelOnce() {
+        val open = start().focus(Zone.ROW, thumb = 2, nowMs = 0).tick(3000)
+        assertTrue(open.panelOpen)
+        assertNull(open.dismissedThumb)
+    }
+
+    @Test
+    fun closePanel_thenTicks_doNotReopenOnTheSameThumb() {
+        var s = dismissedAtThumb2()
+        assertEquals(Zone.ROW, s.zone)
+        assertEquals(2, s.thumb)
+        for (now in longArrayOf(3250, 6250, 9500, 20_000)) {
+            s = s.tick(now)
+            assertFalse(s.panelOpen)
+            assertNull(s.thumbFocusedAtMs)
+        }
+    }
+
+    @Test
+    fun movingToADifferentThumb_rearmsTheDwell() {
+        val s = dismissedAtThumb2().tick(10_000).focus(Zone.ROW, thumb = 3, nowMs = 11_000)
+        assertNull(s.dismissedThumb)
+        assertTrue(s.tick(11_000 + DWELL_MS).panelOpen)
+    }
+
+    @Test
+    fun returningToTheRowFromTheSlideshow_rearmsTheDismissedThumb() {
+        val s = dismissedAtThumb2()
+            .focus(Zone.SLIDESHOW, nowMs = 4000)
+            .focus(Zone.ROW, thumb = 2, nowMs = 5000)
+        assertTrue(s.tick(5000 + DWELL_MS).panelOpen)
+    }
+
+    @Test
+    fun rebind_clearsTheDismissal() {
+        val s = dismissedAtThumb2().rebind(thumb = 2, nowMs = 4000)
+        assertNull(s.dismissedThumb)
+        assertTrue(s.tick(4000 + DWELL_MS).panelOpen)
     }
 
     @Test

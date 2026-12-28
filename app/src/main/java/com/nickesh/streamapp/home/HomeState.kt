@@ -8,9 +8,11 @@ data class HomeState(
     val zone: Zone,
     val slide: Int = 0,
     val thumb: Int = 0,
-    /** When the current dwell started; null outside the row, or until the next tick after ClosePanel. */
+    /** When the current dwell started; null outside the row and after ClosePanel. */
     val thumbFocusedAtMs: Long? = null,
     val panelOpen: Boolean = false,
+    /** The thumbnail whose panel was closed with Back; it does not dwell again until focus moves on. */
+    val dismissedThumb: Int? = null,
     val lastAdvanceMs: Long = 0,
     /** The system's animations are off, so the slideshow only moves when asked to. */
     val reduceMotion: Boolean = false,
@@ -60,7 +62,7 @@ fun reduce(s: HomeState, e: HomeEvent): HomeState = when (e) {
         if (s.slideCount == 0) s
         else s.copy(slide = (s.slide + e.delta).mod(s.slideCount), lastAdvanceMs = e.nowMs)
     HomeEvent.ClosePanel ->
-        s.copy(zone = Zone.ROW, panelOpen = false, thumbFocusedAtMs = null)
+        s.copy(zone = Zone.ROW, panelOpen = false, thumbFocusedAtMs = null, dismissedThumb = s.thumb)
     is HomeEvent.Resume ->
         s.copy(lastAdvanceMs = e.nowMs, thumbFocusedAtMs = s.thumbFocusedAtMs?.let { e.nowMs })
     is HomeEvent.Rebind -> s.rebind(e)
@@ -75,8 +77,8 @@ val HomeState.dwellProgress: (nowMs: Long) -> Float
 
 private fun HomeState.dwell(nowMs: Long): HomeState {
     if (zone != Zone.ROW || panelOpen || popularCount == 0) return this
-    // ClosePanel carries no time, so the restarted dwell begins at the first tick after it.
-    val since = thumbFocusedAtMs ?: return copy(thumbFocusedAtMs = nowMs)
+    val since = thumbFocusedAtMs
+        ?: return if (dismissedThumb == thumb) this else copy(thumbFocusedAtMs = nowMs)
     return if (nowMs - since >= DWELL_MS) copy(panelOpen = true) else this
 }
 
@@ -98,6 +100,7 @@ private fun HomeState.rebind(e: HomeEvent.Rebind): HomeState {
         thumb = e.thumb.coerceIn(0, maxOf(0, e.popularCount - 1)),
         thumbFocusedAtMs = e.nowMs.takeIf { inRow },
         panelOpen = panelOpen && inRow,
+        dismissedThumb = null,
         lastAdvanceMs = e.nowMs,
     )
 }
@@ -110,6 +113,7 @@ private fun HomeState.focus(e: HomeEvent.Focus): HomeState = when {
         zone = Zone.ROW,
         thumb = e.thumb,
         thumbFocusedAtMs = e.nowMs.takeIf { popularCount > 0 },
+        dismissedThumb = null,
         // An open panel follows the focus straight away.
         panelOpen = panelOpen && zone == Zone.ROW,
     )
