@@ -13,6 +13,12 @@ object NameTags {
         "SD" to token("SD|480p?"),
     )
 
+    // ISO 639-1 plus provider variants. Other two-letter openings ("Up - ", "Mr - ") are title words.
+    private val languageCodes = (
+        "EN HI NE IN FR ES DE IT PT AR RU TR NL PL SV NO DA FI " +
+            "EL HE FA UR BN TA TE ML KN PA ZH JA KO TH VI ID MS"
+        ).split(" ").toSet()
+
     private val languagePrefix = Regex("""^\s*([A-Za-z]{2})(?:\s+-\s+|\s*\|\s*)""")
     private val emptyBrackets = Regex("""\(\s*\)|\[\s*]""")
     private val trailingYear = Regex("""\((\d{4})\)$""")
@@ -32,9 +38,8 @@ object NameTags {
     internal fun year(rawName: String): String? =
         trailingYear.find(untagged(rawName))?.groupValues?.get(1)
 
-    /** "HD - Heat" is shaped like a language prefix but is a quality tag. */
     private fun languageMatch(rawName: String): MatchResult? =
-        languagePrefix.find(rawName)?.takeIf { quality(it.groupValues[1]) == null }
+        languagePrefix.find(rawName)?.takeIf { it.groupValues[1].uppercase() in languageCodes }
 
     /** The name without its language prefix and quality tokens. */
     private fun untagged(rawName: String): String {

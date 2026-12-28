@@ -53,4 +53,20 @@ class NameTagsTest {
         assertEquals("Heat", NameTags.cleanTitle("4K| Heat [UHD] (1995)"))
         assertEquals("X-Men", NameTags.cleanTitle("X-Men"))
     }
+
+    @Test
+    fun prefixOutsideTheLanguageCodes_isPartOfTheTitle() {
+        listOf("Up - The Movie", "Us| Extended", "Mr - Nobody", "Ex - Machina").forEach {
+            assertNull(it, NameTags.language(it))
+            assertEquals(it, NameTags.cleanTitle(it))
+        }
+        assertEquals("Up - The Movie", NameTags.cleanTitle("Up - The Movie (2009) 4K"))
+    }
+
+    /** IT is Italian as well as a title; the collision is accepted rather than special-cased. */
+    @Test
+    fun itPrefix_readsAsItalian() {
+        assertEquals("IT", NameTags.language("It - Chapter Two"))
+        assertEquals("Chapter Two", NameTags.cleanTitle("It - Chapter Two"))
+    }
 }
