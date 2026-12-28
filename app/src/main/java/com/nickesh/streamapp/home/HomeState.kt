@@ -19,6 +19,8 @@ sealed interface HomeEvent {
     data class Focus(val zone: Zone, val thumb: Int = 0, val nowMs: Long) : HomeEvent
     data class SlideStep(val delta: Int, val nowMs: Long) : HomeEvent
     object ClosePanel : HomeEvent
+    /** Ticking starts again after a gap, so time spent away must not count. */
+    data class Resume(val nowMs: Long) : HomeEvent
 }
 
 const val DWELL_MS = 3000L
@@ -43,6 +45,8 @@ fun reduce(s: HomeState, e: HomeEvent): HomeState = when (e) {
         else s.copy(slide = (s.slide + e.delta).mod(s.slideCount), lastAdvanceMs = e.nowMs)
     HomeEvent.ClosePanel ->
         s.copy(zone = Zone.ROW, panelOpen = false, thumbFocusedAtMs = null)
+    is HomeEvent.Resume ->
+        s.copy(lastAdvanceMs = e.nowMs, thumbFocusedAtMs = s.thumbFocusedAtMs?.let { e.nowMs })
 }
 
 val HomeState.dwellProgress: (nowMs: Long) -> Float

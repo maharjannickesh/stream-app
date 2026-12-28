@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.nickesh.streamapp.ui.theme.Tokens
 
-const val NO_DESCRIPTION = "No description yet."
+const val NO_DESCRIPTION = "No description available."
 
 /** Artwork over its own stand-in, which shows while loading, on failure and when there is no url. */
 @Composable

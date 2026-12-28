@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -29,11 +30,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
+import coil.imageLoader
+import coil.request.ImageRequest
 import com.nickesh.streamapp.data.PlayableTitle
 import com.nickesh.streamapp.data.TitleDetails
 import com.nickesh.streamapp.data.TitleSummary
@@ -82,6 +86,7 @@ fun Slideshow(
             )
             return@Box
         }
+        PreloadLogos(slides.mapNotNull { details[it.key]?.logoUrl })
         Crossfade(index, animationSpec = tween(CROSSFADE_MS), label = "slide") { shown ->
             slides.getOrNull(shown)?.let { Slide(it, details[it.key]?.logoUrl) }
         }
@@ -130,6 +135,15 @@ fun Slideshow(
                 )
             }
         }
+    }
+}
+
+/** Fetches the logo images ahead of their slides, so the text title does not flash first. */
+@Composable
+private fun PreloadLogos(urls: List<String>) {
+    val context = LocalContext.current
+    LaunchedEffect(urls) {
+        urls.forEach { context.imageLoader.enqueue(ImageRequest.Builder(context).data(it).build()) }
     }
 }
 

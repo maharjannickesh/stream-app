@@ -95,9 +95,12 @@ fun TopMenu(
             Modifier.align(Alignment.TopCenter).padding(top = Tokens.SafeV),
             horizontalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            MenuButton("Home", current = true, modifier = Modifier.focusRequester(homeFocus)) {
-                onMenu(MenuItem.HOME)
-            }
+            MenuButton(
+                "Home",
+                current = true,
+                // Focus must not escape off either end of the menu.
+                modifier = Modifier.focusRequester(homeFocus).onDpad { it == Key.DirectionLeft },
+            ) { onMenu(MenuItem.HOME) }
             MenuButton("Services") { onMenu(MenuItem.SERVICES) }
             MenuButton("Live TV") { onMenu(MenuItem.LIVE_TV) }
             MenuButton("Search", icon = SearchIcon) { onMenu(MenuItem.SEARCH) }
@@ -107,7 +110,11 @@ fun TopMenu(
             horizontalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             MenuButton("AI", icon = SparkleIcon, tint = Tokens.AiAccent) { onMenu(MenuItem.AI) }
-            MenuButton(null, icon = GearIcon) { onMenu(MenuItem.SETTINGS) }
+            MenuButton(
+                null,
+                icon = GearIcon,
+                modifier = Modifier.onDpad { it == Key.DirectionRight },
+            ) { onMenu(MenuItem.SETTINGS) }
         }
     }
 }

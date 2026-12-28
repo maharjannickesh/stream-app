@@ -93,8 +93,6 @@ private fun Home(
             saved.zone == Zone.SLIDESHOW && hasSlides -> playFocus
             else -> menuFocus
         }
-        // Restarts a dwell that was running when the screen was left.
-        if (saved.zone == Zone.ROW && !saved.panelOpen) vm.send(HomeEvent.ClosePanel)
         withFrameNanos {}
         target.requestFocus()
     }

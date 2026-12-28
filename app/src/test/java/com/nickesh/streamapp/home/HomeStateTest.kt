@@ -16,6 +16,8 @@ class HomeStateTest {
 
     private fun HomeState.step(delta: Int, nowMs: Long) = reduce(this, HomeEvent.SlideStep(delta, nowMs))
 
+    private fun HomeState.resume(nowMs: Long) = reduce(this, HomeEvent.Resume(nowMs))
+
     private fun openPanel() = start().focus(Zone.ROW, thumb = 0, nowMs = 0).tick(3000)
 
     @Test
@@ -159,5 +161,25 @@ class HomeStateTest {
         assertEquals(0f, s.dwellProgress(500), 0f)
         assertEquals(0f, start().dwellProgress(9000), 0f)
         assertEquals(0f, s.tick(4000).dwellProgress(4000), 0f)
+    }
+
+    @Test
+    fun resume_restartsARunningDwell() {
+        val s = start().focus(Zone.ROW, thumb = 2, nowMs = 0).resume(60_000)
+        assertFalse(s.tick(60_250).panelOpen)
+        assertTrue(s.tick(63_000).panelOpen)
+    }
+
+    @Test
+    fun resume_givesTheSlideAFullInterval() {
+        val s = start().resume(60_000)
+        assertEquals(0, s.tick(60_250).slide)
+        assertEquals(1, s.tick(68_000).slide)
+    }
+
+    @Test
+    fun resume_keepsAnOpenPanel_andStartsNoDwellOutsideTheRow() {
+        assertTrue(openPanel().resume(60_000).panelOpen)
+        assertNull(start().resume(60_000).thumbFocusedAtMs)
     }
 }

@@ -45,6 +45,7 @@ class HomeViewModel(
         // Ticks only while the home screen is collecting, so no panel opens behind another screen.
         viewModelScope.launch {
             _state.subscriptionCount.map { it > 0 }.distinctUntilChanged().collectLatest { watched ->
+                if (watched) send(HomeEvent.Resume(now()))
                 while (watched) {
                     delay(TICK_MS)
                     send(HomeEvent.Tick(now()))
@@ -75,8 +76,8 @@ class HomeViewModel(
             if (result is HomeLoad.Ready) {
                 val content = result.content
                 _state.value = initialHomeState(content.slides.size, content.popular.size, now())
-                // For the first slide's logo.
-                fetchDetails(content.slides.firstOrNull())
+                // All of them now, so each logo is known before its slide shows.
+                content.slides.forEach(::fetchDetails)
             }
             _load.value = result
         }
