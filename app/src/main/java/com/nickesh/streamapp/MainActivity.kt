@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -28,6 +29,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.nickesh.streamapp.config.AppConfig
+import com.nickesh.streamapp.config.Config
 import com.nickesh.streamapp.data.HomeCache
 import com.nickesh.streamapp.data.HomeRepository
 import com.nickesh.streamapp.data.Kind
@@ -48,6 +51,11 @@ import com.nickesh.streamapp.player.PlayerScreen
 import com.nickesh.streamapp.title.TitleScreen
 import com.nickesh.streamapp.title.TitleViewModel
 import com.nickesh.streamapp.ui.PlaceholderScreen
+import com.nickesh.streamapp.ui.settings.SettingsScreen
+import com.nickesh.streamapp.ui.settings.SetupScreen
+import com.nickesh.streamapp.ui.settings.accountChanged
+import com.nickesh.streamapp.ui.settings.needsRebuild
+import java.io.File
 import okhttp3.OkHttpClient
 
 private const val DESIGN_WIDTH = 1920f
@@ -59,9 +67,11 @@ class NavViewModel : ViewModel() {
 
 class MainActivity : ComponentActivity() {
     private val http by lazy { OkHttpClient() }
-    private val tmdb by lazy { TmdbClient(http, BuildConfig.TMDB_KEY) }
+    // What the clients below are built from. A change to it rebuilds the activity.
+    private lateinit var config: AppConfig
+    private val tmdb by lazy { TmdbClient(http, config.tmdbKey) }
     private val xtream by lazy {
-        XtreamClient(http, BuildConfig.XTREAM_HOST, BuildConfig.XTREAM_USER, BuildConfig.XTREAM_PASS)
+        XtreamClient(http, config.xtreamHost, config.xtreamUser, config.xtreamPass)
     }
     private val nav: NavViewModel by viewModels()
     private val resumeStore by lazy { ResumeStore(applicationContext.cacheDir) }
@@ -90,7 +100,33 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { DesignCanvas { Screens() } }
+        Config.init(applicationContext)
+        config = Config.current()
+        setContent { DesignCanvas { Root() } }
+    }
+
+    /** Setup until there are credentials, and a rebuild when they change, whoever saved them. */
+    @Composable
+    private fun Root() {
+        val current by Config.flow.collectAsStateWithLifecycle()
+        when {
+            needsRebuild(config, current) -> LaunchedEffect(current) { rebuild(current) }
+            !current.isConfigured -> SetupScreen(http)
+            else -> Screens()
+        }
+    }
+
+    private fun rebuild(new: AppConfig) {
+        if (accountChanged(config, new)) {
+            // Titles and stream ids from the old account would not play on the new one.
+            val stale = mutableListOf("provider_catalog.json", "home_content.json")
+            // Another server numbers its streams differently; the same one keeps progress.
+            if (config.xtreamHost != new.xtreamHost) stale += "resume.json"
+            stale.forEach { File(applicationContext.cacheDir, it).delete() }
+        }
+        // recreate() alone would keep the view models, and the old clients inside them.
+        viewModelStore.clear()
+        recreate()
     }
 
     /**
@@ -138,6 +174,8 @@ class MainActivity : ComponentActivity() {
                     active = section,
                     onSelect = navigator::selectSection,
                 )
+                Screen.Settings -> SettingsScreen(http, onSelect = navigator::selectSection)
+                Screen.Setup -> SetupScreen(http)
                 is Screen.Title -> key(stateKey(top)) {
                     TitleScreen(titleViewModel(top.title), onPlay = play, onTrailer = ::openTrailer)
                 }
@@ -178,6 +216,8 @@ private fun stateKey(screen: Screen): String = when (screen) {
     Screen.Home -> "home"
     is Screen.Title -> "title-${screen.title.summary.kind}-${screen.title.summary.tmdbId}"
     is Screen.Placeholder -> "placeholder-${screen.item}"
+    Screen.Settings -> "settings"
+    Screen.Setup -> "setup"
     is Screen.Player -> "player"
 }
 

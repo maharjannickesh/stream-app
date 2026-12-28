@@ -57,4 +57,19 @@ class NavigatorTest {
         assertNull(sectionOf(title))
         assertNull(sectionOf(player))
     }
+
+    @Test
+    fun selectSection_settings_stacksOverTheSection() {
+        val navigator = Navigator()
+        navigator.selectSection(MenuItem.SERVICES)
+
+        navigator.selectSection(MenuItem.SETTINGS)
+        navigator.selectSection(MenuItem.SETTINGS)
+
+        assertEquals(
+            listOf(Screen.Placeholder(MenuItem.SERVICES), Screen.Settings),
+            navigator.stack.value,
+        )
+        assertNull(sectionOf(Screen.Settings))
+    }
 }

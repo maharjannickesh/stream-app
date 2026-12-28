@@ -1,0 +1,55 @@
+package com.nickesh.streamapp.ui.settings
+
+import com.nickesh.streamapp.config.AppConfig
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SettingsLogicTest {
+    private val config = AppConfig("http://tv.example", "user", "pass", "tmdb")
+
+    @Test
+    fun `saving trims and gives a bare server address a scheme`() {
+        val saved = AppConfig(" tv.example:8080/ ", " user ", " pass ", " tmdb ", " wyzie ").normalized()
+
+        assertEquals(AppConfig("http://tv.example:8080", "user", "pass", "tmdb", "wyzie"), saved)
+    }
+
+    @Test
+    fun `an https or empty server address keeps its scheme`() {
+        assertEquals("https://tv.example", config.copy(xtreamHost = "https://tv.example/").normalized().xtreamHost)
+        assertEquals("", AppConfig().normalized().xtreamHost)
+    }
+
+    @Test
+    fun `only a change the clients are built from needs a rebuild`() {
+        assertFalse(needsRebuild(config, config.copy(wyzieKey = "w", subtitleLang = "fr")))
+        assertTrue(needsRebuild(config, config.copy(xtreamHost = "http://other.example")))
+        assertTrue(needsRebuild(config, config.copy(xtreamUser = "other")))
+        assertTrue(needsRebuild(config, config.copy(xtreamPass = "other")))
+        assertTrue(needsRebuild(config, config.copy(tmdbKey = "other")))
+    }
+
+    @Test
+    fun `a new TMDB key leaves the provider caches valid`() {
+        assertFalse(accountChanged(config, config.copy(tmdbKey = "other")))
+        assertTrue(accountChanged(config, config.copy(xtreamUser = "other")))
+    }
+
+    @Test
+    fun `secrets are masked`() {
+        assertEquals("", mask("", showEnds = true))
+        assertEquals("••••••••••", mask("hunter2", showEnds = false))
+        assertEquals("••••••••••", mask("short-key", showEnds = true))
+        assertEquals("0123••••••••••••cdef", mask("0123456789abcdef", showEnds = true))
+    }
+
+    @Test
+    fun `languages cycle and an unknown code starts over`() {
+        assertEquals("es", nextLanguage("en"))
+        assertEquals("en", nextLanguage("zh"))
+        assertEquals("en", nextLanguage("xx"))
+        assertEquals("French", languageName("fr"))
+    }
+}

@@ -10,6 +10,9 @@ import kotlinx.coroutines.flow.asStateFlow
 sealed interface Screen {
     object Home : Screen
     data class Title(val title: PlayableTitle) : Screen
+    object Settings : Screen
+    /** Shown in place of everything until the app is configured. */
+    object Setup : Screen
     data class Placeholder(val item: MenuItem) : Screen
     /** [resume] is what progress is saved under; null saves none. */
     data class Player(val url: String, val label: String, val resume: ResumeItem?) : Screen {
@@ -22,7 +25,7 @@ sealed interface Screen {
 fun sectionOf(screen: Screen): MenuItem? = when (screen) {
     Screen.Home -> MenuItem.HOME
     is Screen.Placeholder -> screen.item
-    is Screen.Title, is Screen.Player -> null
+    is Screen.Title, is Screen.Player, Screen.Settings, Screen.Setup -> null
 }
 
 /** The screens on top of each other, a section at the bottom. Only the last one is shown. */
@@ -37,6 +40,8 @@ class Navigator {
 
     /** Jumps to a section, dropping whatever was stacked: there is no Back between sections. */
     fun selectSection(item: MenuItem) {
+        // Settings is not a section: it stacks, so Back returns to where it was opened from.
+        if (item == MenuItem.SETTINGS) return push(Screen.Settings)
         _stack.value = listOf(if (item == MenuItem.HOME) Screen.Home else Screen.Placeholder(item))
     }
 
