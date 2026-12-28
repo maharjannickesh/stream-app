@@ -4,11 +4,15 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nickesh.streamapp.data.HomeCache
+import com.nickesh.streamapp.data.HomeContent
 import com.nickesh.streamapp.data.HomeLoad
 import com.nickesh.streamapp.data.Kind
 import com.nickesh.streamapp.data.PlayableTitle
 import com.nickesh.streamapp.data.TitleDetails
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,6 +22,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val TICK_MS = 250L
 
@@ -25,9 +30,24 @@ typealias TitleKey = Pair<Kind, Int>
 
 val PlayableTitle.key: TitleKey get() = summary.kind to summary.tmdbId
 
+/** Where the title at [oldIndex] is now, or the same position if it has gone. */
+private fun rebindIndex(
+    oldIndex: Int,
+    oldList: List<PlayableTitle>,
+    newList: List<PlayableTitle>,
+): Int {
+    val key = oldList.getOrNull(oldIndex)?.key
+    val found = newList.indexOfFirst { it.key == key }
+    return if (found >= 0) found else oldIndex.coerceIn(0, maxOf(0, newList.lastIndex))
+}
+
 class HomeViewModel(
     private val loadHome: suspend () -> HomeLoad,
     private val loadDetails: suspend (tmdbId: Int, kind: Kind) -> TitleDetails,
+    private val cache: HomeCache,
+    private val reduceMotion: () -> Boolean,
+    private val now: () -> Long = SystemClock::elapsedRealtime,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
     private val _load = MutableStateFlow<HomeLoad>(HomeLoad.Loading)
     val load: StateFlow<HomeLoad> = _load.asStateFlow()
@@ -66,22 +86,63 @@ class HomeViewModel(
     }
 
     fun retry() {
-        if (_load.value is HomeLoad.Failed) fetchHome()
+        if (_load.value !is HomeLoad.Failed) return
+        _load.value = HomeLoad.Loading
+        fetchHome()
     }
 
+    /** Shows the cached home at once if there is one, and brings it up to date behind it. */
     private fun fetchHome() {
-        _load.value = HomeLoad.Loading
+        viewModelScope.launch {
+            val cached = withContext(io) { cache.read() }
+            if (cached != null) {
+                show(cached)
+                _load.value = HomeLoad.Ready(cached)
+                refreshInBackground()
+            } else {
+                val result = loadHome()
+                if (result is HomeLoad.Ready) show(result.content)
+                _load.value = result
+                if (result is HomeLoad.Ready) save(result.content)
+            }
+        }
+    }
+
+    private fun show(content: HomeContent) {
+        _state.value =
+            initialHomeState(content.slides.size, content.popular.size, now(), reduceMotion())
+        // All of them now, so each logo is known before its slide shows.
+        content.slides.forEach(::fetchDetails)
+    }
+
+    /** A failed refresh is ignored: what is on screen still works. */
+    private fun refreshInBackground() {
         viewModelScope.launch {
             val result = loadHome()
             if (result is HomeLoad.Ready) {
-                val content = result.content
-                _state.value = initialHomeState(content.slides.size, content.popular.size, now())
-                // All of them now, so each logo is known before its slide shows.
-                content.slides.forEach(::fetchDetails)
+                applyRefresh(result.content)
+                save(result.content)
             }
-            _load.value = result
         }
     }
+
+    /** Swaps [content] in under the user, with the focus staying on the same titles. */
+    private fun applyRefresh(content: HomeContent) {
+        val old = (_load.value as? HomeLoad.Ready)?.content ?: return
+        // Nothing moved, so the running dwell and slide timers are left alone.
+        if (content == old) return
+        val slide = rebindIndex(_state.value.slide, old.slides, content.slides)
+        val thumb = rebindIndex(_state.value.thumb, old.popular, content.popular)
+        _load.value = HomeLoad.Ready(content)
+        send(
+            HomeEvent.Rebind(content.slides.size, content.popular.size, slide, thumb, now()),
+        )
+        content.slides.forEach(::fetchDetails)
+        // The panel may now show another title at an unchanged position, which send() cannot see.
+        if (_state.value.panelOpen) fetchDetails(content.popular.getOrNull(_state.value.thumb))
+    }
+
+    private suspend fun save(content: HomeContent) = withContext(io) { cache.write(content) }
 
     /** Details only add to what is already on screen, so a failure is retried on the next visit. */
     private fun fetchDetails(title: PlayableTitle?) {
@@ -101,6 +162,4 @@ class HomeViewModel(
             }
         }
     }
-
-    private fun now() = SystemClock.elapsedRealtime()
 }

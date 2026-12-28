@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -24,6 +25,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.nickesh.streamapp.data.HomeCache
 import com.nickesh.streamapp.data.HomeRepository
 import com.nickesh.streamapp.data.Kind
 import com.nickesh.streamapp.data.PlayableTitle
@@ -59,7 +61,20 @@ class MainActivity : ComponentActivity() {
         viewModelFactory {
             initializer {
                 val repository = HomeRepository(tmdb, ProviderCatalog(xtream, applicationContext.cacheDir))
-                HomeViewModel(repository::load, tmdb::details)
+                // Not the activity's: the view model outlives it.
+                val resolver = applicationContext.contentResolver
+                HomeViewModel(
+                    repository::load,
+                    tmdb::details,
+                    cache = HomeCache(applicationContext.cacheDir),
+                    reduceMotion = {
+                        Settings.Global.getFloat(
+                            resolver,
+                            Settings.Global.ANIMATOR_DURATION_SCALE,
+                            1f,
+                        ) == 0f
+                    },
+                )
             }
         }
     }

@@ -182,4 +182,63 @@ class HomeStateTest {
         assertTrue(openPanel().resume(60_000).panelOpen)
         assertNull(start().resume(60_000).thumbFocusedAtMs)
     }
+
+    private fun HomeState.rebind(
+        slideCount: Int = 6,
+        popularCount: Int = 10,
+        slide: Int = this.slide,
+        thumb: Int = this.thumb,
+        nowMs: Long,
+    ) = reduce(this, HomeEvent.Rebind(slideCount, popularCount, slide, thumb, nowMs))
+
+    @Test
+    fun rebind_updatesCountsAndClampsIndices() {
+        val s = start().focus(Zone.ROW, thumb = 7, nowMs = 0)
+            .rebind(slideCount = 3, popularCount = 5, slide = 9, thumb = 2, nowMs = 500)
+        assertEquals(3, s.slideCount)
+        assertEquals(5, s.popularCount)
+        assertEquals(2, s.slide)
+        assertEquals(2, s.thumb)
+        assertEquals(Zone.ROW, s.zone)
+        assertEquals(500L, s.thumbFocusedAtMs)
+        assertEquals(500L, s.lastAdvanceMs)
+    }
+
+    @Test
+    fun rebind_thumbPastEnd_clamps() {
+        val s = start().focus(Zone.ROW, thumb = 7, nowMs = 0).rebind(popularCount = 3, nowMs = 100)
+        assertEquals(2, s.thumb)
+        val empty = s.rebind(slideCount = 0, popularCount = 0, nowMs = 200)
+        assertEquals(0, empty.slide)
+        assertEquals(0, empty.thumb)
+        assertNull(empty.thumbFocusedAtMs)
+    }
+
+    @Test
+    fun rebind_preservesZoneAndReduceMotion() {
+        val s = initialHomeState(slideCount = 6, popularCount = 10, nowMs = 0, reduceMotion = true)
+            .rebind(nowMs = 100)
+        assertEquals(Zone.SLIDESHOW, s.zone)
+        assertTrue(s.reduceMotion)
+        assertNull(s.thumbFocusedAtMs)
+    }
+
+    @Test
+    fun rebind_keepsAnOpenPanel_onlyWhileThereIsARow() {
+        assertTrue(openPanel().rebind(nowMs = 4000).panelOpen)
+        assertFalse(openPanel().rebind(popularCount = 0, nowMs = 4000).panelOpen)
+    }
+
+    @Test
+    fun reduceMotion_tickNeverAdvances() {
+        var s = initialHomeState(slideCount = 3, popularCount = 10, nowMs = 0, reduceMotion = true)
+        for (i in 1..5) s = s.tick(ADVANCE_MS * i)
+        assertEquals(0, s.slide)
+    }
+
+    @Test
+    fun reduceMotion_false_stillAdvances() {
+        val s = initialHomeState(slideCount = 3, popularCount = 10, nowMs = 0, reduceMotion = false)
+        assertEquals(1, s.tick(ADVANCE_MS).slide)
+    }
 }

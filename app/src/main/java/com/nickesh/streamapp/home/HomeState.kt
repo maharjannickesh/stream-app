@@ -12,6 +12,8 @@ data class HomeState(
     val thumbFocusedAtMs: Long? = null,
     val panelOpen: Boolean = false,
     val lastAdvanceMs: Long = 0,
+    /** The system's animations are off, so the slideshow only moves when asked to. */
+    val reduceMotion: Boolean = false,
 )
 
 sealed interface HomeEvent {
@@ -21,12 +23,25 @@ sealed interface HomeEvent {
     object ClosePanel : HomeEvent
     /** Ticking starts again after a gap, so time spent away must not count. */
     data class Resume(val nowMs: Long) : HomeEvent
+    /** The titles were replaced; [slide] and [thumb] are where the focus belongs in the new ones. */
+    data class Rebind(
+        val slideCount: Int,
+        val popularCount: Int,
+        val slide: Int,
+        val thumb: Int,
+        val nowMs: Long,
+    ) : HomeEvent
 }
 
 const val DWELL_MS = 3000L
 const val ADVANCE_MS = 8000L
 
-fun initialHomeState(slideCount: Int, popularCount: Int, nowMs: Long): HomeState {
+fun initialHomeState(
+    slideCount: Int,
+    popularCount: Int,
+    nowMs: Long,
+    reduceMotion: Boolean = false,
+): HomeState {
     val zone = if (slideCount > 0) Zone.SLIDESHOW else Zone.ROW
     return HomeState(
         slideCount = slideCount,
@@ -34,6 +49,7 @@ fun initialHomeState(slideCount: Int, popularCount: Int, nowMs: Long): HomeState
         zone = zone,
         thumbFocusedAtMs = nowMs.takeIf { zone == Zone.ROW && popularCount > 0 },
         lastAdvanceMs = nowMs,
+        reduceMotion = reduceMotion,
     )
 }
 
@@ -47,6 +63,7 @@ fun reduce(s: HomeState, e: HomeEvent): HomeState = when (e) {
         s.copy(zone = Zone.ROW, panelOpen = false, thumbFocusedAtMs = null)
     is HomeEvent.Resume ->
         s.copy(lastAdvanceMs = e.nowMs, thumbFocusedAtMs = s.thumbFocusedAtMs?.let { e.nowMs })
+    is HomeEvent.Rebind -> s.rebind(e)
 }
 
 val HomeState.dwellProgress: (nowMs: Long) -> Float
@@ -64,11 +81,25 @@ private fun HomeState.dwell(nowMs: Long): HomeState {
 }
 
 private fun HomeState.advance(nowMs: Long): HomeState = when {
+    reduceMotion -> this
     // Paused: keep the timer current so closing the panel gives the slide a full interval.
     panelOpen -> copy(lastAdvanceMs = nowMs)
     slideCount > 0 && nowMs - lastAdvanceMs >= ADVANCE_MS ->
         copy(slide = (slide + 1).mod(slideCount), lastAdvanceMs = nowMs)
     else -> this
+}
+
+private fun HomeState.rebind(e: HomeEvent.Rebind): HomeState {
+    val inRow = zone == Zone.ROW && e.popularCount > 0
+    return copy(
+        slideCount = e.slideCount,
+        popularCount = e.popularCount,
+        slide = e.slide.coerceIn(0, maxOf(0, e.slideCount - 1)),
+        thumb = e.thumb.coerceIn(0, maxOf(0, e.popularCount - 1)),
+        thumbFocusedAtMs = e.nowMs.takeIf { inRow },
+        panelOpen = panelOpen && inRow,
+        lastAdvanceMs = e.nowMs,
+    )
 }
 
 private fun HomeState.focus(e: HomeEvent.Focus): HomeState = when {
