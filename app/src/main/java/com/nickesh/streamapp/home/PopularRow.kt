@@ -1,0 +1,145 @@
+package com.nickesh.streamapp.home
+
+import android.os.SystemClock
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.nickesh.streamapp.data.PlayableTitle
+import com.nickesh.streamapp.ui.Artwork
+import com.nickesh.streamapp.ui.onDpad
+import com.nickesh.streamapp.ui.theme.Tokens
+import com.nickesh.streamapp.ui.tvFocusable
+
+/** The "Most Popular" posters. [thumbFocus] is attached to the poster at [state]'s thumb. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun PopularRow(
+    titles: List<PlayableTitle>,
+    state: HomeState,
+    thumbFocus: FocusRequester,
+    onFocused: (Int) -> Unit,
+    onOpen: (PlayableTitle) -> Unit,
+    onUp: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = state.thumb)
+    val edge = with(LocalDensity.current) { Tokens.SafeH.toPx() }
+    // Scrolls only as far as needed to keep the focused poster inside the safe area.
+    val keepInSafeArea = remember(edge) {
+        object : BringIntoViewSpec {
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) =
+                when {
+                    offset < edge -> offset - edge
+                    offset + size > containerSize - edge -> offset + size - (containerSize - edge)
+                    else -> 0f
+                }
+        }
+    }
+    Column(modifier) {
+        Text(
+            "Most Popular",
+            Modifier.height(48.dp).padding(start = Tokens.SafeH),
+            color = Tokens.Text,
+            fontSize = 28.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        CompositionLocalProvider(LocalBringIntoViewSpec provides keepInSafeArea) {
+            LazyRow(
+                state = listState,
+                contentPadding = PaddingValues(horizontal = Tokens.SafeH),
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
+            ) {
+                itemsIndexed(titles, key = { _, t -> "${t.summary.kind}-${t.summary.tmdbId}" }) { i, title ->
+                    Box(
+                        Modifier
+                            .size(Tokens.PosterW, Tokens.PosterH)
+                            .then(if (i == state.thumb) Modifier.focusRequester(thumbFocus) else Modifier)
+                            .onFocusChanged { if (it.isFocused) onFocused(i) }
+                            .onDpad { key ->
+                                when (key) {
+                                    Key.DirectionUp -> true.also { onUp() }
+                                    Key.DirectionDown -> true
+                                    // Focus must not escape off either end of the row.
+                                    Key.DirectionLeft -> i == 0
+                                    Key.DirectionRight -> i == titles.lastIndex
+                                    else -> false
+                                }
+                            }
+                            .tvFocusable { onOpen(title) },
+                    ) {
+                        Artwork(
+                            title.summary.posterUrl,
+                            Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)),
+                            label = title.summary.title,
+                        )
+                        if (i == state.thumb) {
+                            DwellRing(state, Modifier.align(Alignment.TopEnd).padding(12.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Fills over the dwell, redrawn every frame; absent outside it. */
+@Composable
+private fun DwellRing(state: HomeState, modifier: Modifier = Modifier) {
+    val since = state.thumbFocusedAtMs
+    if (since == null || state.zone != Zone.ROW || state.panelOpen) return
+    var now by remember(since) { mutableLongStateOf(since) }
+    LaunchedEffect(since) {
+        while (true) withFrameMillis { now = SystemClock.elapsedRealtime() }
+    }
+    Canvas(modifier.size(48.dp)) {
+        val stroke = 5.dp.toPx()
+        val arcTopLeft = Offset(stroke, stroke)
+        val arcSize = Size(size.width - 2 * stroke, size.height - 2 * stroke)
+        drawCircle(Tokens.Background.copy(alpha = 0.75f))
+        drawArc(
+            Tokens.Text.copy(alpha = 0.25f), 0f, 360f, false, arcTopLeft, arcSize,
+            style = Stroke(stroke),
+        )
+        drawArc(
+            Tokens.Accent, -90f, 360f * state.dwellProgress(now), false, arcTopLeft, arcSize,
+            style = Stroke(stroke, cap = StrokeCap.Round),
+        )
+    }
+}
