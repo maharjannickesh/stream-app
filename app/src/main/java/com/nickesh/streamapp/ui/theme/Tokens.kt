@@ -23,9 +23,9 @@ object Tokens {
     val CardRadius = 14.dp
     val PanelRadius = 24.dp
 
-    const val HeroFraction = 0.75f
-    val CardW = 300.dp
-    val CardH = 169.dp
+    const val HeroFraction = 2f / 3f
+    val CardW = 170.dp
+    val CardH = 255.dp
 
     val SafeH = 96.dp
     val SafeV = 54.dp

@@ -12,8 +12,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -32,10 +38,29 @@ fun Modifier.ringedPill(primary: Boolean, onClick: () -> Unit): Modifier = compo
     val pill = RoundedCornerShape(Tokens.ButtonRadius)
     this
         .onFocusChanged { focused = it.isFocused }
-        .tvFocusable(outer, onClick)
+        .tvFocusable(outer, shadow = false, onClick = onClick)
+        .drawBehind { if (focused) evenGlow((Tokens.ButtonRadius + RingInset).toPx()) }
         .background(if (focused) Tokens.Background else Color.Transparent, outer)
         .padding(RingInset)
         .then(if (primary) Modifier.background(Tokens.Accent, pill) else Modifier.glass(pill))
+}
+
+private val GlowWidth = 10.dp
+private const val GLOW_STEPS = 5
+
+/** Rings fading outwards, the same on every side, unlike an elevation shadow. */
+private fun DrawScope.evenGlow(radius: Float) {
+    val step = GlowWidth.toPx() / GLOW_STEPS
+    repeat(GLOW_STEPS) { i ->
+        val out = step * (i + 0.5f)
+        drawRoundRect(
+            Tokens.Focus.copy(alpha = 0.22f * (GLOW_STEPS - i) / GLOW_STEPS),
+            topLeft = Offset(-out, -out),
+            size = Size(size.width + 2 * out, size.height + 2 * out),
+            cornerRadius = CornerRadius(minOf(radius, size.height / 2) + out),
+            style = Stroke(step),
+        )
+    }
 }
 
 @Composable

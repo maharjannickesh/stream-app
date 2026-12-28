@@ -51,11 +51,12 @@ import com.nickesh.streamapp.ui.onDpad
 import com.nickesh.streamapp.ui.theme.Tokens
 import kotlin.math.roundToInt
 
-// At rest the row's label and cards end at 1017, inside the bottom safe area even when scaled.
-private val RowTop = 800.dp
+// At rest the posters end at 1013 (1023 focused), inside the bottom safe area, and the row's
+// label starts well under the slideshow's buttons.
+private val RowTop = 710.dp
 // With the panel open the row sits just under the pinned nav, and the panel under the row.
 private val RowTopOpen = NavHeight + 12.dp
-private val PanelTop = 392.dp
+private val PanelTop = 476.dp
 private val ScreenHeight = 1080.dp
 
 @Composable
@@ -248,7 +249,8 @@ private fun Home(
 @Composable
 private fun Skeleton() {
     Column(
-        Modifier.fillMaxSize().padding(horizontal = Tokens.SafeH, vertical = Tokens.SafeV),
+        // The bottom padding puts the skeleton posters where the real ones land.
+        Modifier.fillMaxSize().padding(start = Tokens.SafeH, end = Tokens.SafeH, bottom = 67.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.Bottom),
     ) {
         SkeletonBlock(Modifier.size(520.dp, 80.dp))
@@ -262,7 +264,7 @@ private fun Skeleton() {
             fontSize = 24.sp,
         )
         Row(Modifier.width(1728.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-            repeat(5) { SkeletonBlock(Modifier.size(Tokens.CardW, Tokens.CardH)) }
+            repeat(9) { SkeletonBlock(Modifier.size(Tokens.CardW, Tokens.CardH)) }
         }
     }
 }

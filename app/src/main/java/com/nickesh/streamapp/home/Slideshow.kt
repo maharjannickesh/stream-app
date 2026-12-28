@@ -62,7 +62,7 @@ internal fun factsLine(t: TitleSummary, vararg extra: String?): String =
         *extra,
     ).joinToString("  ·  ")
 
-/** The top three quarters: trending titles, crossfading behind a fixed pair of buttons. */
+/** The top two thirds: trending titles, crossfading behind a fixed pair of buttons. */
 @OptIn(ExperimentalAnimationApi::class)
 @Composable
 fun Slideshow(
@@ -100,7 +100,7 @@ fun Slideshow(
         // The buttons sit outside the crossfade so that focus survives a slide change.
         Row(
             Modifier
-                .offset(x = Tokens.SafeH, y = 664.dp)
+                .offset(x = Tokens.SafeH, y = 576.dp)
                 .onFocusChanged { if (it.hasFocus) onFocused() },
             horizontalArrangement = Arrangement.spacedBy(24.dp),
         ) {
@@ -130,7 +130,7 @@ fun Slideshow(
             ) { onMore(current) }
         }
         Row(
-            Modifier.align(Alignment.TopEnd).offset(x = -Tokens.SafeH, y = 692.dp),
+            Modifier.align(Alignment.TopEnd).offset(x = -Tokens.SafeH, y = 604.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             repeat(slides.size) { dot ->
@@ -178,7 +178,7 @@ private fun Slide(title: PlayableTitle, logoUrl: String?) {
         )
         Column(
             Modifier
-                .height(644.dp)
+                .height(556.dp)
                 .padding(start = Tokens.SafeH)
                 .width(820.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom),

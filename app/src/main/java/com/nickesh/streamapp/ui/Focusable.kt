@@ -30,10 +30,13 @@ import com.nickesh.streamapp.ui.theme.Tokens
  * requesters and key handlers before this in the chain.
  */
 fun Modifier.tvFocusable(onClick: () -> Unit): Modifier =
-    tvFocusable(RoundedCornerShape(12.dp), onClick)
+    tvFocusable(RoundedCornerShape(12.dp), onClick = onClick)
 
-/** As above, with the ring and glow following [shape]. */
-fun Modifier.tvFocusable(shape: Shape, onClick: () -> Unit): Modifier = composed {
+/**
+ * As above, with the ring and glow following [shape]. [shadow] is the elevation glow, which falls
+ * mostly below the shape; a caller that draws its own glow turns it off.
+ */
+fun Modifier.tvFocusable(shape: Shape, shadow: Boolean = true, onClick: () -> Unit): Modifier = composed {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (focused) Tokens.FocusScale else 1f,
@@ -46,7 +49,7 @@ fun Modifier.tvFocusable(shape: Shape, onClick: () -> Unit): Modifier = composed
             scaleX = scale
             scaleY = scale
             this.shape = shape
-            shadowElevation = if (focused) 24.dp.toPx() else 0f
+            shadowElevation = if (focused && shadow) 24.dp.toPx() else 0f
             ambientShadowColor = Tokens.Focus
             spotShadowColor = Tokens.Focus
         }
