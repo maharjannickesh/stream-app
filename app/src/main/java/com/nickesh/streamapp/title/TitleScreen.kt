@@ -308,9 +308,9 @@ private fun SeasonTabs(seasons: List<Int>, selected: Int, onSelect: (Int) -> Uni
                 .focusGroup()
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                // The ring's gap is outside the pill, so it comes off the margins and spacing.
+                // The ring's gap is outside the pill, so it comes off the margins.
                 .padding(horizontal = Tokens.SafeH - RingInset),
-            horizontalArrangement = Arrangement.spacedBy(16.dp - RingInset * 2),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             seasons.forEachIndexed { i, season ->
                 Box(
@@ -390,7 +390,7 @@ private fun OtherSources(sources: List<ProviderEntry>, onPlay: (ProviderEntry) -
             LazyRow(
                 modifier = Modifier.focusRestorer(first),
                 contentPadding = PaddingValues(horizontal = Tokens.SafeH - RingInset),
-                horizontalArrangement = Arrangement.spacedBy(16.dp - RingInset * 2),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 itemsIndexed(sources) { i, source ->
                     Box(

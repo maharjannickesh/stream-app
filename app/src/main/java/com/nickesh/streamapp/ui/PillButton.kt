@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.nickesh.streamapp.ui.theme.Tokens
 
 val RingInset = 9.dp
@@ -37,6 +38,8 @@ fun Modifier.ringedPill(primary: Boolean, selected: Boolean = false, onClick: ()
     val outer = RoundedCornerShape(Tokens.ButtonRadius + RingInset)
     val pill = RoundedCornerShape(Tokens.ButtonRadius)
     this
+        // Drawn over its neighbours, which would otherwise paint over the scaled ring and glow.
+        .zIndex(if (focused) 1f else 0f)
         .onFocusChanged { focused = it.isFocused }
         .tvFocusable(outer, shadow = false, onClick = onClick)
         .drawBehind { if (focused) evenGlow((Tokens.ButtonRadius + RingInset).toPx()) }

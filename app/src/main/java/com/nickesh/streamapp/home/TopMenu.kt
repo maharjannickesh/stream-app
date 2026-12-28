@@ -85,7 +85,8 @@ fun TopMenu(
         if (item == active) focusRequester(menuFocus) else this
     // The ring's gap is outside the pill, so it comes off the margins for the pills to sit on them.
     val top = Tokens.SafeV - RingInset
-    val spacing = 20.dp - RingInset * 2
+    // Not reduced by the ring's gap, so a focused pill's ring is clear of its neighbours.
+    val spacing = 20.dp
 
     Box(
         modifier

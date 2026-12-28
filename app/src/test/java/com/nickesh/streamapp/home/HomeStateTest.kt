@@ -204,10 +204,37 @@ class HomeStateTest {
     }
 
     @Test
-    fun resume_restartsARunningDwell() {
+    fun resume_thenMovingToADifferentThumb_rearmsTheDwell() {
         val s = start().focus(Zone.ROW, thumb = 2, nowMs = 0).resume(60_000)
-        assertFalse(s.tick(60_250).panelOpen)
-        assertTrue(s.tick(63_000).panelOpen)
+            .focus(Zone.ROW, thumb = 3, nowMs = 61_000)
+        assertTrue(s.tick(61_000 + DWELL_MS).panelOpen)
+    }
+
+    @Test
+    fun resume_withOpenPanel_closesItAndDoesNotReopenOnSameThumb() {
+        var s = start().focus(Zone.ROW, thumb = 2, nowMs = 0).tick(3000).resume(60_000)
+        assertFalse(s.panelOpen)
+        // The screen restores focus to the same poster on the way back.
+        s = s.focus(Zone.ROW, thumb = 2, nowMs = 60_100)
+        for (now in longArrayOf(60_250, 63_100, 66_000, 80_000)) {
+            s = s.tick(now)
+            assertFalse(s.panelOpen)
+        }
+    }
+
+    @Test
+    fun resume_midDwell_doesNotAutoOpen() {
+        val s = start().focus(Zone.ROW, thumb = 2, nowMs = 0).resume(60_000)
+        assertFalse(s.tick(60_000 + DWELL_MS).panelOpen)
+    }
+
+    @Test
+    fun resume_inSlideshow_leavesDismissalUntouched() {
+        assertNull(start().resume(60_000).dismissedThumb)
+        val s = dismissedAtThumb2().focus(Zone.SLIDESHOW, nowMs = 4000)
+        val resumed = s.resume(60_000)
+        assertEquals(s.dismissedThumb, resumed.dismissedThumb)
+        assertTrue(resumed.focus(Zone.ROW, thumb = 2, nowMs = 61_000).tick(61_000 + DWELL_MS).panelOpen)
     }
 
     @Test
@@ -218,8 +245,7 @@ class HomeStateTest {
     }
 
     @Test
-    fun resume_keepsAnOpenPanel_andStartsNoDwellOutsideTheRow() {
-        assertTrue(openPanel().resume(60_000).panelOpen)
+    fun resume_startsNoDwellOutsideTheRow() {
         assertNull(start().resume(60_000).thumbFocusedAtMs)
     }
 

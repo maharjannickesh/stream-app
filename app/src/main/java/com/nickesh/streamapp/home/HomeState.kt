@@ -8,10 +8,10 @@ data class HomeState(
     val zone: Zone,
     val slide: Int = 0,
     val thumb: Int = 0,
-    /** When the current dwell started; null outside the row and after ClosePanel. */
+    /** When the current dwell started; null outside the row and after ClosePanel or Resume. */
     val thumbFocusedAtMs: Long? = null,
     val panelOpen: Boolean = false,
-    /** The thumbnail whose panel was closed with Back; it does not dwell again until focus moves on. */
+    /** The thumbnail closed with Back or returned to; it does not dwell again until focus moves on. */
     val dismissedThumb: Int? = null,
     val lastAdvanceMs: Long = 0,
     /** The system's animations are off, so the slideshow only moves when asked to. */
@@ -63,8 +63,14 @@ fun reduce(s: HomeState, e: HomeEvent): HomeState = when (e) {
         else s.copy(slide = (s.slide + e.delta).mod(s.slideCount), lastAdvanceMs = e.nowMs)
     HomeEvent.ClosePanel ->
         s.copy(zone = Zone.ROW, panelOpen = false, thumbFocusedAtMs = null, dismissedThumb = s.thumb)
+    // Coming back shows the clean grid: the poster left on does not dwell again until focus moves on.
     is HomeEvent.Resume ->
-        s.copy(lastAdvanceMs = e.nowMs, thumbFocusedAtMs = s.thumbFocusedAtMs?.let { e.nowMs })
+        s.copy(
+            lastAdvanceMs = e.nowMs,
+            panelOpen = false,
+            thumbFocusedAtMs = null,
+            dismissedThumb = if (s.zone == Zone.ROW) s.thumb else s.dismissedThumb,
+        )
     is HomeEvent.Rebind -> s.rebind(e)
 }
 
