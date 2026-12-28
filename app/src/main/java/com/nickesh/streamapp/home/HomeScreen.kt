@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,9 +41,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nickesh.streamapp.data.HomeContent
 import com.nickesh.streamapp.data.HomeLoad
 import com.nickesh.streamapp.data.PlayableTitle
+import com.nickesh.streamapp.ui.PillButton
 import com.nickesh.streamapp.ui.SkeletonBlock
 import com.nickesh.streamapp.ui.theme.Tokens
-import com.nickesh.streamapp.ui.tvFocusable
 import kotlin.math.roundToInt
 
 // At rest the row's label and cards end at 1017, inside the bottom safe area even when scaled.
@@ -224,14 +223,6 @@ private fun Failure(message: String, onRetry: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(message, color = Tokens.Text, fontSize = 30.sp, textAlign = TextAlign.Center)
-        Box(
-            Modifier
-                .focusRequester(retryFocus)
-                .tvFocusable(RoundedCornerShape(Tokens.ButtonRadius + 8.dp), onRetry)
-                .background(Tokens.Surface, RoundedCornerShape(Tokens.ButtonRadius + 8.dp))
-                .padding(horizontal = 48.dp, vertical = 18.dp),
-        ) {
-            Text("Retry", color = Tokens.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        }
+        PillButton("Retry", Modifier.focusRequester(retryFocus), onClick = onRetry)
     }
 }

@@ -2,6 +2,7 @@ package com.nickesh.streamapp.title
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
@@ -45,6 +46,7 @@ import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
@@ -60,7 +62,9 @@ import com.nickesh.streamapp.data.ProviderEntry
 import com.nickesh.streamapp.data.TitleDetails
 import com.nickesh.streamapp.ui.Artwork
 import com.nickesh.streamapp.ui.NO_DESCRIPTION
+import com.nickesh.streamapp.ui.PillButton
 import com.nickesh.streamapp.ui.SkeletonBlock
+import com.nickesh.streamapp.ui.glass
 import com.nickesh.streamapp.ui.onDpad
 import com.nickesh.streamapp.ui.theme.Tokens
 import com.nickesh.streamapp.ui.tvFocusable
@@ -72,6 +76,9 @@ private val ButtonHeight = 76.dp
 /** Scrolling this far dims the backdrop fully. */
 private val DimDistance = 300.dp
 private const val MAX_DIM = 0.6f
+
+private val PillShape = RoundedCornerShape(Tokens.ButtonRadius)
+private val CardShape = RoundedCornerShape(Tokens.CardRadius)
 
 /** The full-screen page for one movie or series. */
 @OptIn(ExperimentalFoundationApi::class)
@@ -171,12 +178,12 @@ fun TitleScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (!isSeries) {
-                            PageButton("▶  Play", Modifier.focusRequester(playFocus), primary = true) {
+                            PillButton("▶  Play", Modifier.focusRequester(playFocus), primary = true) {
                                 vm.title.sources.firstOrNull()?.let { onPlay(vm.movieUrl(it), summary.title) }
                             }
                         } else if (episodes != null) {
                             val target = episodes.bySeason.getValue(episodes.firstSeason).first()
-                            PageButton(
+                            PillButton(
                                 "▶  Play S${target.season} E${target.number}",
                                 Modifier.focusRequester(playFocus),
                                 primary = true,
@@ -184,7 +191,7 @@ fun TitleScreen(
                                 onPlay(vm.episodeUrl(target), episodeLabel(summary.title, target.season, target.number))
                             }
                         } else if (state.episodes == Episodes.Loading) {
-                            SkeletonBlock(Modifier.size(240.dp, 64.dp))
+                            SkeletonBlock(Modifier.size(240.dp, 64.dp).clip(PillShape))
                         } else {
                             Text(
                                 if (failed) "Couldn't load episodes." else "No episodes available",
@@ -192,11 +199,11 @@ fun TitleScreen(
                                 fontSize = 28.sp,
                             )
                             if (failed) {
-                                PageButton("Retry", Modifier.focusRequester(retryFocus)) { vm.load() }
+                                PillButton("Retry", Modifier.focusRequester(retryFocus)) { vm.load() }
                             }
                         }
                         if (trailerKey != null) {
-                            PageButton("▷  Trailer", Modifier.focusRequester(trailerFocus)) {
+                            PillButton("▷  Trailer", Modifier.focusRequester(trailerFocus)) {
                                 onTrailer(trailerKey)
                             }
                         }
@@ -289,33 +296,6 @@ private fun Header(title: String, facts: String, overview: String) {
     )
 }
 
-/** The fill is inset so the focus border reads as a ring even around the accent button. */
-@Composable
-private fun PageButton(
-    label: String,
-    modifier: Modifier = Modifier,
-    primary: Boolean = false,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier
-            .tvFocusable(onClick)
-            .padding(7.dp)
-            .background(
-                if (primary) Tokens.Accent else Tokens.Surface.copy(alpha = 0.9f),
-                RoundedCornerShape(8.dp),
-            )
-            .padding(horizontal = 34.dp, vertical = 12.dp),
-    ) {
-        Text(
-            label,
-            color = if (primary) Tokens.Background else Tokens.Text,
-            fontSize = 26.sp,
-            fontWeight = FontWeight.Bold,
-        )
-    }
-}
-
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun SeasonTabs(seasons: List<Int>, selected: Int, onSelect: (Int) -> Unit) {
@@ -338,12 +318,9 @@ private fun SeasonTabs(seasons: List<Int>, selected: Int, onSelect: (Int) -> Uni
                         .onFocusChanged { focused = it.isFocused }
                         .then(if (season == selected) Modifier.focusRequester(selectedFocus) else Modifier)
                         .rowEnds(i, seasons.lastIndex)
-                        .tvFocusable { onSelect(season) }
-                        .focusFill(focused)
-                        .background(
-                            if (season == selected) Tokens.Text.copy(alpha = 0.18f) else Color.Transparent,
-                            RoundedCornerShape(12.dp),
-                        )
+                        .tvFocusable(PillShape) { onSelect(season) }
+                        .focusFill(focused, PillShape)
+                        .then(if (season == selected) Modifier.selectedPill() else Modifier.glass(PillShape))
                         .padding(horizontal = 26.dp, vertical = 12.dp),
                 ) {
                     Text(
@@ -378,8 +355,8 @@ private fun CastRow(cast: List<CastMember>, first: FocusRequester) {
                             .onFocusChanged { focused = it.isFocused }
                             .then(if (i == 0) Modifier.focusRequester(first) else Modifier)
                             .rowEnds(i, cast.lastIndex)
-                            .tvFocusable {}
-                            .focusFill(focused)
+                            .tvFocusable(CardShape) {}
+                            .focusFill(focused, CardShape)
                             .padding(vertical = 10.dp, horizontal = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
@@ -419,13 +396,16 @@ private fun OtherSources(sources: List<ProviderEntry>, onPlay: (ProviderEntry) -
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 itemsIndexed(sources) { i, source ->
+                    var focused by remember { mutableStateOf(false) }
                     Box(
                         Modifier
+                            .onFocusChanged { focused = it.isFocused }
                             .then(if (i == 0) Modifier.focusRequester(first) else Modifier)
                             .rowEnds(i, sources.lastIndex)
                             .onDpad { it == Key.DirectionDown }
-                            .tvFocusable { onPlay(source) }
-                            .background(Tokens.Surface.copy(alpha = 0.9f), RoundedCornerShape(12.dp))
+                            .tvFocusable(PillShape) { onPlay(source) }
+                            .focusFill(focused, PillShape)
+                            .glass(PillShape)
                             .padding(horizontal = 26.dp, vertical = 12.dp),
                     ) {
                         Text(
@@ -445,8 +425,13 @@ private fun OtherSources(sources: List<ProviderEntry>, onPlay: (ProviderEntry) -
 }
 
 /** The focus glow is a shadow, which shows through an item that paints nothing behind itself. */
-private fun Modifier.focusFill(focused: Boolean): Modifier =
-    if (focused) background(Tokens.Surface, RoundedCornerShape(12.dp)) else this
+private fun Modifier.focusFill(focused: Boolean, shape: Shape): Modifier =
+    if (focused) background(Tokens.Surface, shape) else this
+
+/** The season being shown: tinted like the active menu item, so it reads apart from plain glass. */
+private fun Modifier.selectedPill(): Modifier =
+    background(Tokens.Accent.copy(alpha = 0.2f), PillShape)
+        .border(1.dp, Tokens.Accent.copy(alpha = 0.35f), PillShape)
 
 @Composable
 private fun RowLabel(text: String) {

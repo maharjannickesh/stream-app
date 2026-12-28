@@ -49,5 +49,5 @@ fun Artwork(url: String?, modifier: Modifier = Modifier, label: String? = null) 
 /** An empty block standing where content is still loading. */
 @Composable
 fun SkeletonBlock(modifier: Modifier = Modifier) {
-    Box(modifier.clip(RoundedCornerShape(12.dp)).background(Tokens.Surface))
+    Box(modifier.clip(RoundedCornerShape(Tokens.CardRadius)).background(Tokens.Surface))
 }

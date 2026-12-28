@@ -84,6 +84,7 @@ fun EpisodeRow(
                 horizontalArrangement = Arrangement.spacedBy(24.dp),
             ) {
                 itemsIndexed(episodes, key = { _, e -> e.provider.id }) { i, episode ->
+                    val shape = RoundedCornerShape(Tokens.CardRadius)
                     Column(Modifier.width(StillW), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Artwork(
                             episode.meta?.stillUrl,
@@ -92,8 +93,8 @@ fun EpisodeRow(
                                 .then(if (i == 0) Modifier.focusRequester(first) else Modifier)
                                 .onFocusChanged { if (it.isFocused) onFocused(episode.provider.number) }
                                 .rowEnds(i, episodes.lastIndex)
-                                .tvFocusable { onPlay(episode) }
-                                .clip(RoundedCornerShape(12.dp)),
+                                .tvFocusable(shape) { onPlay(episode) }
+                                .clip(shape),
                             label = "E${episode.provider.number}",
                         )
                         Text(

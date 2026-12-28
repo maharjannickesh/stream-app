@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -50,15 +49,13 @@ import com.nickesh.streamapp.data.TitleDetails
 import com.nickesh.streamapp.data.TitleSummary
 import com.nickesh.streamapp.ui.Artwork
 import com.nickesh.streamapp.ui.NO_DESCRIPTION
-import com.nickesh.streamapp.ui.glass
+import com.nickesh.streamapp.ui.PillButton
 import com.nickesh.streamapp.ui.onDpad
 import com.nickesh.streamapp.ui.theme.Tokens
-import com.nickesh.streamapp.ui.tvFocusable
 import java.util.Locale
 
 val SlideshowHeight = 1080.dp * Tokens.HeroFraction
 private const val CROSSFADE_MS = 800
-private val RingInset = 9.dp
 
 /** Year, genre and rating, then whatever [extra] adds; unknown parts are left out. */
 internal fun factsLine(t: TitleSummary, vararg extra: String?): String =
@@ -111,7 +108,7 @@ fun Slideshow(
                 .onFocusChanged { if (it.hasFocus) onFocused() },
             horizontalArrangement = Arrangement.spacedBy(24.dp),
         ) {
-            SlideButton(
+            PillButton(
                 "▶  Play",
                 primary = true,
                 modifier = Modifier.focusRequester(playFocus).onDpad { key ->
@@ -123,7 +120,7 @@ fun Slideshow(
                     }
                 },
             ) { onPlay(current) }
-            SlideButton(
+            PillButton(
                 "More info",
                 primary = false,
                 modifier = Modifier.onDpad { key ->
@@ -235,38 +232,6 @@ private fun SlideTitle(title: String, logoUrl: String?) {
             contentScale = ContentScale.Fit,
             loading = { text() },
             error = { text() },
-        )
-    }
-}
-
-/**
- * A pill whose fill is inset from the focus ring. Focusing darkens that gap, so the ring stands
- * clear of the fill even on the near-white Play button.
- */
-@Composable
-private fun SlideButton(
-    label: String,
-    primary: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    var focused by remember { mutableStateOf(false) }
-    val outer = RoundedCornerShape(Tokens.ButtonRadius + RingInset)
-    val pill = RoundedCornerShape(Tokens.ButtonRadius)
-    Box(
-        modifier
-            .onFocusChanged { focused = it.isFocused }
-            .tvFocusable(outer, onClick)
-            .background(if (focused) Tokens.Background else Color.Transparent, outer)
-            .padding(RingInset)
-            .then(if (primary) Modifier.background(Tokens.Accent, pill) else Modifier.glass(pill))
-            .padding(horizontal = 36.dp, vertical = 12.dp),
-    ) {
-        Text(
-            label,
-            color = if (primary) Tokens.AccentInk else Tokens.Text,
-            fontSize = 26.sp,
-            fontWeight = FontWeight.Bold,
         )
     }
 }
