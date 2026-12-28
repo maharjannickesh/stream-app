@@ -43,6 +43,11 @@ kotlin {
     jvmToolchain(21)
 }
 
+// Small enough that XtreamClientTest's large-list test fails if the response is buffered whole.
+tasks.withType<Test>().configureEach {
+    maxHeapSize = "256m"
+}
+
 dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

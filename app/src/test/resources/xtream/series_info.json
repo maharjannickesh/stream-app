@@ -1,0 +1,13 @@
+{
+  "seasons": [],
+  "info": {"name": "Severance"},
+  "episodes": {
+    "1": [
+      {"id":"102","episode_num":2,"title":"Half Loop","container_extension":"mkv","season":1},
+      {"id":"101","episode_num":"1","title":"Good News About Hell","container_extension":"mp4","season":1}
+    ],
+    "2": [
+      {"id":201,"episode_num":1,"title":"","season":2}
+    ]
+  }
+}
