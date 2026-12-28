@@ -1,12 +1,26 @@
 package com.nickesh.streamapp.player
 
+import android.content.Context
+import android.os.Looper
 import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageButton
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -14,41 +28,71 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.Log as Media3Log
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.text.TextOutput
+import androidx.media3.exoplayer.text.TextRenderer
 import androidx.media3.ui.PlayerView
+import com.nickesh.streamapp.config.Config
 import com.nickesh.streamapp.data.ResumeItem
 import com.nickesh.streamapp.data.ResumeStore
+import com.nickesh.streamapp.data.Subtitle
+import com.nickesh.streamapp.data.WyzieClient
 import com.nickesh.streamapp.data.progressToSave
 import com.nickesh.streamapp.data.startPosition
+import com.nickesh.streamapp.ui.glass
 import com.nickesh.streamapp.ui.theme.Tokens
+import com.nickesh.streamapp.ui.tvFocusable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
 
 private const val TAG = "PlayerScreen"
 
 private const val SAVE_EVERY_MS = 5_000L
 
+/** Marks the subtitle added here among the stream's own text tracks. */
+private const val SUBTITLE_ID = "wyzie"
+
+private val wyzie by lazy { WyzieClient(OkHttpClient()) }
+
 /**
  * A stand-in player with Media3's own controls. [url] carries the provider password. With a
- * [resume] item, playback starts where it was left and the place is saved as it goes.
+ * [resume] item, playback starts where it was left and the place is saved as it goes. With one and
+ * a Wyzie key, the controls also get a subtitles button.
  */
+@kotlin.OptIn(ExperimentalComposeUiApi::class)
 @OptIn(UnstableApi::class)
 @Composable
 fun PlayerScreen(
@@ -64,8 +108,12 @@ fun PlayerScreen(
         Media3Log.setLogLevel(Media3Log.LOG_LEVEL_OFF)
         // Providers redirect streams to other hosts, sometimes switching between http and https.
         val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
-        ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)))
+        ExoPlayer.Builder(context, subtitleRenderers(context))
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http))
+                    // Keeps a subtitle file that fails to load from failing playback with it.
+                    .experimentalParseSubtitlesDuringExtraction(false),
+            )
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
             .build()
             .apply {
@@ -73,6 +121,10 @@ fun PlayerScreen(
                     override fun onPlayerError(error: PlaybackException) {
                         android.util.Log.w(TAG, "Playback failed: ${error.errorCodeName}")
                     }
+
+                    // Otherwise a text track inside the stream could win over the one picked.
+                    override fun onTracksChanged(tracks: Tracks) =
+                        this@apply.selectAddedSubtitle(tracks)
                 })
                 // A small file, read here so that playback never starts from the wrong place.
                 val start = resume?.let { startPosition(it, store.find(it.key)) } ?: 0
@@ -113,6 +165,47 @@ fun PlayerScreen(
     }
     BackHandler(onBack = onExit)
 
+    val config = remember { Config.current() }
+    // Without both there is nothing to search with or for, and Wyzie is never called.
+    val subtitlesFor = resume?.takeIf { config.wyzieKey.isNotBlank() }
+    val scope = rememberCoroutineScope()
+    var playerView by remember { mutableStateOf<PlayerView?>(null) }
+    var pickerShown by remember { mutableStateOf(false) }
+    // Null while searching.
+    var found by remember(url) { mutableStateOf<List<Subtitle>?>(null) }
+    // The one added to the stream, kept while subtitles are off so it need not be reopened.
+    var added by remember(url) { mutableStateOf<Subtitle?>(null) }
+    var subtitlesOn by remember(url) { mutableStateOf(false) }
+
+    fun openPicker() {
+        val item = subtitlesFor ?: return
+        pickerShown = true
+        // A search that found nothing is tried again.
+        if (found?.isEmpty() == true) found = null
+        if (found != null) return
+        scope.launch {
+            found = wyzie.search(
+                item.tmdbId,
+                item.season,
+                item.episode,
+                key = config.wyzieKey,
+                language = config.subtitleLang.ifBlank { null },
+            ).distinctBy { it.display }
+        }
+    }
+    fun pick(subtitle: Subtitle?) {
+        if (subtitle == null || subtitle == added) {
+            player.setSubtitlesEnabled(subtitle != null)
+        } else {
+            // Saved first: the length is unknown again until the stream has been reopened.
+            save()
+            player.addSubtitle(url, subtitle)
+            added = subtitle
+        }
+        subtitlesOn = subtitle != null
+        pickerShown = false
+    }
+
     var controlsShown by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
@@ -139,6 +232,8 @@ fun PlayerScreen(
                     isFocusable = true
                     isFocusableInTouchMode = true
                     post { requestFocus() }
+                    if (subtitlesFor != null) addSubtitlesButton { openPicker() }
+                    playerView = this
                 }
             },
             modifier = Modifier.fillMaxSize(),
@@ -152,7 +247,153 @@ fun PlayerScreen(
                 fontWeight = FontWeight.Bold,
             )
         }
+        if (pickerShown) {
+            // Composed after the screen's own handler, so it wins.
+            BackHandler { pickerShown = false }
+            DisposableEffect(Unit) {
+                // Both posted. PlayerView shows its controls again after any key it has handled,
+                // the CC press included, and removing the panel takes focus away from the player.
+                playerView?.let { it.post(it::hideController) }
+                onDispose { playerView?.let { it.post { it.requestFocus() } } }
+            }
+            SubtitlePicker(
+                found = found,
+                picked = added.takeIf { subtitlesOn },
+                onPick = ::pick,
+                modifier = Modifier.align(Alignment.CenterEnd),
+            )
+        }
     }
+}
+
+/** The languages found, and Off. Focus stays inside until it is closed. */
+@OptIn(UnstableApi::class)
+@kotlin.OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun SubtitlePicker(
+    found: List<Subtitle>?,
+    picked: Subtitle?,
+    onPick: (Subtitle?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val focus = remember { FocusRequester() }
+    val selected = found?.indexOf(picked)?.takeIf { it >= 0 }?.plus(1) ?: 0
+    val list = rememberLazyListState()
+    // Off is there from the start, so focus has somewhere to be while the search runs.
+    LaunchedEffect(found) {
+        list.scrollToItem(selected)
+        focus.requestFocus()
+    }
+    Column(
+        modifier
+            .fillMaxHeight()
+            .padding(end = Tokens.SafeH, top = Tokens.SafeV, bottom = Tokens.SafeV)
+            .width(520.dp)
+            // Stronger than plain glass: moving picture is behind it.
+            .background(Tokens.GlassFillStrong, RoundedCornerShape(Tokens.PanelRadius))
+            .glass(RoundedCornerShape(Tokens.PanelRadius))
+            .padding(32.dp)
+            .focusProperties { exit = { FocusRequester.Cancel } }
+            .focusGroup(),
+    ) {
+        Text("Subtitles", color = Tokens.Text, fontSize = 32.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            when {
+                found == null -> "Searching…"
+                found.isEmpty() -> "No subtitles found"
+                else -> "Choose a language"
+            },
+            Modifier.padding(top = 4.dp, bottom = 16.dp),
+            color = Tokens.TextSecondary,
+            fontSize = 22.sp,
+        )
+        LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val rows = listOf<Subtitle?>(null) + found.orEmpty()
+            items(rows.size) { index ->
+                val subtitle = rows[index]
+                val shape = RoundedCornerShape(12.dp)
+                Box(
+                    Modifier
+                        // Room for the focused row to grow without being clipped.
+                        .padding(horizontal = 20.dp, vertical = 4.dp)
+                        .fillMaxWidth()
+                        .then(if (index == selected) Modifier.focusRequester(focus) else Modifier)
+                        .tvFocusable(shape, shadow = false) { onPick(subtitle) }
+                        .glass(shape)
+                        .padding(horizontal = 24.dp, vertical = 14.dp),
+                ) {
+                    Text(
+                        (subtitle?.display ?: "Off") + if (subtitle == picked) "  ✓" else "",
+                        color = Tokens.Text,
+                        fontSize = 26.sp,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The usual renderers, except that the text one also reads subtitle files as they are, which is
+ * how they arrive with parsing during extraction off. One that cannot be parsed shows nothing.
+ */
+@OptIn(UnstableApi::class)
+private fun subtitleRenderers(context: Context) = object : DefaultRenderersFactory(context) {
+    override fun buildTextRenderers(
+        context: Context,
+        output: TextOutput,
+        outputLooper: Looper,
+        extensionRendererMode: Int,
+        out: ArrayList<Renderer>,
+    ) {
+        super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, out)
+        out.filterIsInstance<TextRenderer>().forEach { it.experimentalSetLegacyDecodingEnabled(true) }
+    }
+}
+
+/** Reopens the stream at the same place with [subtitle] beside it, and shows it. */
+@OptIn(UnstableApi::class)
+private fun Player.addSubtitle(url: String, subtitle: Subtitle) {
+    val track = MediaItem.SubtitleConfiguration.Builder(subtitle.url.toUri())
+        .setId(SUBTITLE_ID)
+        .setMimeType(MimeTypes.TEXT_VTT)
+        .setLanguage(subtitle.language.ifEmpty { null })
+        .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+        .build()
+    val position = currentPosition
+    setSubtitlesEnabled(true)
+    setMediaItem(
+        MediaItem.Builder().setUri(url).setSubtitleConfigurations(listOf(track)).build(),
+        position,
+    )
+    prepare()
+}
+
+private fun Player.setSubtitlesEnabled(enabled: Boolean) {
+    trackSelectionParameters = trackSelectionParameters.buildUpon()
+        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !enabled)
+        .build()
+}
+
+@OptIn(UnstableApi::class)
+private fun Player.selectAddedSubtitle(tracks: Tracks) {
+    val added = tracks.groups.firstOrNull {
+        // Merging sources prefixes the id with the source's number.
+        it.type == C.TRACK_TYPE_TEXT && it.getTrackFormat(0).id?.endsWith(SUBTITLE_ID) == true
+    } ?: return
+    trackSelectionParameters = trackSelectionParameters.buildUpon()
+        .setOverrideForType(TrackSelectionOverride(added.mediaTrackGroup, 0))
+        .build()
+}
+
+/** A CC button among the controls' own, where the remote can reach it. */
+@OptIn(UnstableApi::class)
+private fun PlayerView.addSubtitlesButton(onClick: () -> Unit) {
+    val bar = findViewById<ViewGroup>(androidx.media3.ui.R.id.exo_basic_controls) ?: return
+    val button = ImageButton(context, null, 0, androidx.media3.ui.R.style.ExoStyledControls_Button_Bottom_CC)
+    button.contentDescription = "Subtitles"
+    button.setOnClickListener { onClick() }
+    bar.addView(button, 0)
 }
 
 /** Lets the TV sleep once playback is paused, over or failed. Buffering still counts as playing. */
