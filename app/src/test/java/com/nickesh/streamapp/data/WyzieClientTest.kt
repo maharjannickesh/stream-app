@@ -1,5 +1,6 @@
 package com.nickesh.streamapp.data
 
+import com.nickesh.streamapp.player.forPicker
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
@@ -68,6 +69,28 @@ class WyzieClientTest {
         val one = server.takeRequest().requestUrl!!
         assertNull(one.queryParameter("season"))
         assertNull(one.queryParameter("language"))
+    }
+
+    @Test
+    fun `the picker lists the preferred language first, then the rest by name, once each`() {
+        fun sub(display: String, language: String, url: String = display) =
+            Subtitle(url, display, language, "vtt")
+        val found = listOf(
+            sub("Spanish", "es"),
+            sub("English", "en", "first"),
+            sub("arabic", "ar"),
+            sub("English", "en", "second"),
+            sub("French", "fr"),
+        )
+
+        val listed = forPicker(found, "EN")
+
+        assertEquals(listOf("English", "arabic", "French", "Spanish"), listed.map { it.display })
+        assertEquals("first", listed.first().url)
+        assertEquals(
+            listOf("arabic", "English", "French", "Spanish"),
+            forPicker(found, "").map { it.display },
+        )
     }
 
     @Test

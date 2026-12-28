@@ -74,6 +74,7 @@ import com.nickesh.streamapp.data.startPosition
 import com.nickesh.streamapp.ui.glass
 import com.nickesh.streamapp.ui.theme.Tokens
 import com.nickesh.streamapp.ui.tvFocusable
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
@@ -173,6 +174,7 @@ fun PlayerScreen(
     var pickerShown by remember { mutableStateOf(false) }
     // Null while searching.
     var found by remember(url) { mutableStateOf<List<Subtitle>?>(null) }
+    var search by remember(url) { mutableStateOf<Job?>(null) }
     // The one added to the stream, kept while subtitles are off so it need not be reopened.
     var added by remember(url) { mutableStateOf<Subtitle?>(null) }
     var subtitlesOn by remember(url) { mutableStateOf(false) }
@@ -182,15 +184,18 @@ fun PlayerScreen(
         pickerShown = true
         // A search that found nothing is tried again.
         if (found?.isEmpty() == true) found = null
-        if (found != null) return
-        scope.launch {
-            found = wyzie.search(
+        // The picker may be closed and opened again while the first search is still going.
+        if (found != null || search?.isActive == true) return
+        search = scope.launch {
+            // Every language: the preferred one only decides the order.
+            val results = wyzie.search(
                 item.tmdbId,
                 item.season,
                 item.episode,
                 key = config.wyzieKey,
-                language = config.subtitleLang.ifBlank { null },
-            ).distinctBy { it.display }
+                language = null,
+            )
+            found = forPicker(results, config.subtitleLang)
         }
     }
     fun pick(subtitle: Subtitle?) {
@@ -266,6 +271,13 @@ fun PlayerScreen(
     }
 }
 
+/** One subtitle for each language, those in [preferred] first and the rest by name. */
+internal fun forPicker(found: List<Subtitle>, preferred: String): List<Subtitle> =
+    found.distinctBy { it.display }.sortedWith(
+        compareBy<Subtitle> { !it.language.equals(preferred, ignoreCase = true) }
+            .thenBy(String.CASE_INSENSITIVE_ORDER) { it.display },
+    )
+
 /** The languages found, and Off. Focus stays inside until it is closed. */
 @OptIn(UnstableApi::class)
 @kotlin.OptIn(ExperimentalComposeUiApi::class)
@@ -277,11 +289,14 @@ private fun SubtitlePicker(
     modifier: Modifier = Modifier,
 ) {
     val focus = remember { FocusRequester() }
-    val selected = found?.indexOf(picked)?.takeIf { it >= 0 }?.plus(1) ?: 0
+    // Rows are Off, then what was found. With none on, focus starts on the first language.
+    val selected = found?.indexOf(picked)?.takeIf { it >= 0 }?.plus(1)
+        ?: if (found.isNullOrEmpty()) 0 else 1
     val list = rememberLazyListState()
     // Off is there from the start, so focus has somewhere to be while the search runs.
     LaunchedEffect(found) {
-        list.scrollToItem(selected)
+        // One row short of it, which leaves Off in sight above the first language.
+        list.scrollToItem((selected - 1).coerceAtLeast(0))
         focus.requestFocus()
     }
     Column(
