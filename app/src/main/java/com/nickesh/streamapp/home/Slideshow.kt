@@ -1,7 +1,10 @@
 package com.nickesh.streamapp.home
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.ExperimentalAnimationApi
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -61,11 +64,13 @@ internal fun factsLine(t: TitleSummary, vararg extra: String?): String =
     ).joinToString("  ·  ")
 
 /** The top two thirds: trending titles, crossfading behind a fixed pair of buttons. */
+@OptIn(ExperimentalAnimationApi::class)
 @Composable
 fun Slideshow(
     slides: List<PlayableTitle>,
     index: Int,
     details: Map<TitleKey, TitleDetails>,
+    reduceMotion: Boolean,
     playFocus: FocusRequester,
     onPlay: (PlayableTitle) -> Unit,
     onMore: (PlayableTitle) -> Unit,
@@ -87,9 +92,12 @@ fun Slideshow(
             return@Box
         }
         PreloadLogos(slides.mapNotNull { details[it.key]?.logoUrl })
-        Crossfade(index, animationSpec = tween(CROSSFADE_MS), label = "slide") { shown ->
-            slides.getOrNull(shown)?.let { Slide(it, details[it.key]?.logoUrl) }
-        }
+        // Holds the title, not its slot: a refresh can reorder the list, and the outgoing slide
+        // must keep showing what it showed.
+        updateTransition(current, label = "slide").Crossfade(
+            animationSpec = if (reduceMotion) snap() else tween(CROSSFADE_MS),
+            contentKey = { it.key },
+        ) { shown -> Slide(shown, details[shown.key]?.logoUrl) }
         // The buttons sit outside the crossfade so that focus survives a slide change.
         Row(
             Modifier

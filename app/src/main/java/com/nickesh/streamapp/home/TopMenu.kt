@@ -127,7 +127,7 @@ fun TopMenu(
             Modifier.align(Alignment.TopEnd).padding(top = Tokens.SafeV, end = Tokens.SafeH),
             horizontalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            MenuButton("AI", Modifier.landing(MenuItem.AI), icon = SparkleIcon, tint = Tokens.AiAccent) {
+            MenuButton("AI", Modifier.landing(MenuItem.AI), icon = SparkleIcon) {
                 open(MenuItem.AI)
             }
             MenuButton(
@@ -144,15 +144,10 @@ private fun MenuButton(
     label: String?,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
-    tint: Color = Tokens.Text,
     current: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val fill = when {
-        current -> Tokens.Text.copy(alpha = 0.18f)
-        tint == Tokens.AiAccent -> Tokens.AiAccent.copy(alpha = 0.22f)
-        else -> Color.Transparent
-    }
+    val fill = if (current) Tokens.Text.copy(alpha = 0.18f) else Color.Transparent
     Row(
         modifier
             .height(60.dp)
@@ -162,13 +157,13 @@ private fun MenuButton(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Image(icon, contentDescription = label ?: "Settings", Modifier.size(30.dp), colorFilter = ColorFilter.tint(tint))
+            Image(icon, contentDescription = label ?: "Settings", Modifier.size(30.dp), colorFilter = ColorFilter.tint(Tokens.Text))
             if (label != null) Spacer(Modifier.width(10.dp))
         }
         if (label != null) {
             Text(
                 label,
-                color = tint,
+                color = Tokens.Text,
                 fontSize = 26.sp,
                 fontWeight = if (current) FontWeight.Bold else FontWeight.Medium,
             )

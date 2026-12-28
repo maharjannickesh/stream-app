@@ -130,6 +130,7 @@ private fun Home(
             slides = content.slides,
             index = state.slide,
             details = details,
+            reduceMotion = state.reduceMotion,
             playFocus = playFocus,
             onPlay = onPlay,
             onMore = onOpenTitle,

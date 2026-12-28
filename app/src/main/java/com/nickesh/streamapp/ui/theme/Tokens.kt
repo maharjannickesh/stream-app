@@ -10,7 +10,6 @@ object Tokens {
     val Text = Color(0xFFF2F4F8)
     val TextSecondary = Color(0xFF9AA3B2)
     val Accent = Color(0xFFFFB020)
-    val AiAccent = Color(0xFF8B7CFF)
 
     val SafeH = 96.dp
     val SafeV = 54.dp
