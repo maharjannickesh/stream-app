@@ -108,10 +108,12 @@ fun TitleScreen(
         else -> null
     }
     var focusPlaced by remember { mutableStateOf(false) }
+    var pageHasFocus by remember { mutableStateOf(false) }
     LaunchedEffect(initial) {
         if (!focusPlaced && initial != null) {
             withFrameNanos {}
-            initial.requestFocus()
+            // While episodes load the remote may already have moved to Trailer or the cast.
+            if (!pageHasFocus) initial.requestFocus()
             focusPlaced = true
         }
     }
@@ -131,7 +133,12 @@ fun TitleScreen(
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Tokens.Background)) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .onFocusChanged { pageHasFocus = it.hasFocus }
+            .background(Tokens.Background),
+    ) {
         Backdrop(details.summary.backdropUrl ?: summary.backdropUrl)
         Box(
             Modifier
@@ -218,7 +225,10 @@ fun TitleScreen(
                     }
                 }
 
-                if (details.cast.isNotEmpty()) CastRow(details.cast, castFocus)
+                // A series' cast waits for the episodes, which would otherwise push it off screen
+                // from under the focus.
+                val awaitingEpisodes = isSeries && state.episodes == Episodes.Loading
+                if (details.cast.isNotEmpty() && !awaitingEpisodes) CastRow(details.cast, castFocus)
 
                 val others = if (isSeries) emptyList() else vm.title.sources.drop(1)
                 if (others.isNotEmpty()) {

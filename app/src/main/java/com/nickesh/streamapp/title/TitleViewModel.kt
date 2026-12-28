@@ -26,9 +26,7 @@ sealed interface Episodes {
     object Failed : Episodes
     data class Ready(val bySeason: Map<Int, List<ProviderEpisode>>) : Episodes {
         val seasons: List<Int> = bySeason.keys.sorted()
-
-        /** The first numbered season; season 0 holds specials. */
-        val firstSeason: Int = seasons.firstOrNull { it > 0 } ?: seasons.first()
+        val firstSeason: Int = TitleLogic.firstSeason(seasons)
     }
 }
 

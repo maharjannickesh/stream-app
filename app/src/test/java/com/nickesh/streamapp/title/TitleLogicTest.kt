@@ -92,4 +92,13 @@ class TitleLogicTest {
             ),
         )
     }
+
+    @Test
+    fun firstSeason_isTheLowestNumberedOne() {
+        assertEquals(1, TitleLogic.firstSeason(listOf(2, 3, 1)))
+        assertEquals(24, TitleLogic.firstSeason(listOf(24, 25)))
+        // Season 0 holds specials: passed over while there is anything else.
+        assertEquals(2, TitleLogic.firstSeason(listOf(0, 2)))
+        assertEquals(0, TitleLogic.firstSeason(listOf(0)))
+    }
 }

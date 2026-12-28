@@ -67,6 +67,8 @@ class XtreamClient(
                 val season = key.toIntOrNull() ?: return@mapNotNull null
                 val episodes = (rows as? JsonArray).orEmpty()
                     .mapNotNull { (it as? JsonObject)?.toEpisode(season) }
+                    // Rows are keyed by id on screen, where a repeat would crash.
+                    .distinctBy { it.id }
                     .sortedBy { it.number }
                 if (episodes.isEmpty()) null else season to episodes
             }.toMap()

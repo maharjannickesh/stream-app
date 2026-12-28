@@ -35,6 +35,9 @@ object TitleLogic {
         ).joinToString(" · ")
     }
 
+    /** The lowest-numbered season; season 0 holds specials, so it only counts when alone. */
+    fun firstSeason(seasons: Collection<Int>): Int = seasons.filter { it > 0 }.minOrNull() ?: seasons.min()
+
     fun runtimeText(min: Int?): String? = when {
         min == null || min <= 0 -> null
         min < 60 -> "${min}m"
