@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.dp
 import com.nickesh.streamapp.ui.theme.Tokens
 
 /**
- * The one focus style: slightly larger, accent border and a soft glow. OK clicks. Put focus
+ * The one focus style: slightly larger, white focus ring and a soft glow. OK clicks. Put focus
  * requesters and key handlers before this in the chain.
  */
 fun Modifier.tvFocusable(onClick: () -> Unit): Modifier = composed {
@@ -43,10 +43,10 @@ fun Modifier.tvFocusable(onClick: () -> Unit): Modifier = composed {
             scaleY = scale
             this.shape = shape
             shadowElevation = if (focused) 24.dp.toPx() else 0f
-            ambientShadowColor = Tokens.Accent
-            spotShadowColor = Tokens.Accent
+            ambientShadowColor = Tokens.Focus
+            spotShadowColor = Tokens.Focus
         }
-        .border(Tokens.FocusBorder, if (focused) Tokens.Accent else Color.Transparent, shape)
+        .border(Tokens.FocusBorder, if (focused) Tokens.Focus else Color.Transparent, shape)
         // Focusable in touch mode too, or a stray pointer would leave the remote with no focus.
         .focusProperties { canFocus = true }
         .clickable(interactionSource = null, indication = null, onClick = onClick)
