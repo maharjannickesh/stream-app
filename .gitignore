@@ -1,0 +1,9 @@
+secrets.properties
+local.properties
+.gradle/
+build/
+*.keystore
+*.pem
+.idea/
+.DS_Store
+.superpowers/
