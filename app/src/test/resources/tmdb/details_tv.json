@@ -1,0 +1,41 @@
+{
+  "adult": false,
+  "backdrop_path": null,
+  "episode_run_time": [],
+  "first_air_date": "2023-01-15",
+  "genres": [
+    {
+      "id": 18,
+      "name": "Drama"
+    }
+  ],
+  "id": 100088,
+  "name": "The Last of Us",
+  "number_of_episodes": 16,
+  "number_of_seasons": 2,
+  "overview": "Joel and Ellie cross a ruined America.",
+  "poster_path": "/tlou.jpg",
+  "vote_average": 8.6,
+  "credits": {
+    "cast": [],
+    "crew": []
+  },
+  "videos": {
+    "results": [
+      {
+        "iso_639_1": "en",
+        "iso_3166_1": "US",
+        "name": "YouTube Teaser",
+        "key": "yt-teaser",
+        "site": "YouTube",
+        "size": 1080,
+        "type": "Teaser",
+        "official": true,
+        "id": "id-yt-teaser"
+      }
+    ]
+  },
+  "images": {
+    "logos": []
+  }
+}

@@ -1,0 +1,330 @@
+{
+  "adult": false,
+  "backdrop_path": "/dune-backdrop.jpg",
+  "budget": 190000000,
+  "genres": [
+    {
+      "id": 878,
+      "name": "Science Fiction"
+    },
+    {
+      "id": 12,
+      "name": "Adventure"
+    }
+  ],
+  "id": 693134,
+  "title": "Dune: Part Two",
+  "overview": "Paul Atreides unites with the Fremen.",
+  "poster_path": "/dune-poster.jpg",
+  "release_date": "2024-02-27",
+  "runtime": 167,
+  "status": "Released",
+  "vote_average": 8.2,
+  "vote_count": 5400,
+  "credits": {
+    "cast": [
+      {
+        "adult": false,
+        "gender": 2,
+        "id": 1001,
+        "known_for_department": "Acting",
+        "name": "Actor 1",
+        "character": "Role 1",
+        "profile_path": "/actor1.jpg",
+        "cast_id": 1,
+        "credit_id": "c1",
+        "order": 0
+      },
+      {
+        "adult": false,
+        "gender": 2,
+        "id": 1002,
+        "known_for_department": "Acting",
+        "name": "Actor 2",
+        "character": "Role 2",
+        "profile_path": null,
+        "cast_id": 2,
+        "credit_id": "c2",
+        "order": 1
+      },
+      {
+        "adult": false,
+        "gender": 2,
+        "id": 1003,
+        "known_for_department": "Acting",
+        "name": "Actor 3",
+        "character": "Role 3",
+        "profile_path": "/actor3.jpg",
+        "cast_id": 3,
+        "credit_id": "c3",
+        "order": 2
+      },
+      {
+        "adult": false,
+        "gender": 2,
+        "id": 1004,
+        "known_for_department": "Acting",
+        "name": "Actor 4",
+        "character": "Role 4",
+        "profile_path": "/actor4.jpg",
+        "cast_id": 4,
+        "credit_id": "c4",
+        "order": 3
+      },
+      {
+        "adult": false,
+        "gender": 2,
+        "id": 1005,
+        "known_for_department": "Acting",
+        "name": "Actor 5",
+        "character": "Role 5",
+        "profile_path": "/actor5.jpg",
+        "cast_id": 5,
+        "credit_id": "c5",
+        "order": 4
+      },
+      {
+        "adult": false,
+        "gender": 2,
+        "id": 1006,
+        "known_for_department": "Acting",
+        "name": "Actor 6",
+        "character": "Role 6",
+        "profile_path": "/actor6.jpg",
+        "cast_id": 6,
+        "credit_id": "c6",
+        "order": 5
+      },
+      {
+        "adult": false,
+        "gender": 2,
+        "id": 1007,
+        "known_for_department": "Acting",
+        "name": "Actor 7",
+        "character": "Role 7",
+        "profile_path": "/actor7.jpg",
+        "cast_id": 7,
+        "credit_id": "c7",
+        "order": 6
+      },
+      {
+        "adult": false,
+        "gender": 2,
+        "id": 1008,
+        "known_for_department": "Acting",
+        "name": "Actor 8",
+        "character": "Role 8",
+        "profile_path": "/actor8.jpg",
+        "cast_id": 8,
+        "credit_id": "c8",
+        "order": 7
+      },
+      {
+        "adult": false,
+        "gender": 2,
+        "id": 1009,
+        "known_for_department": "Acting",
+        "name": "Actor 9",
+        "character": "Role 9",
+        "profile_path": "/actor9.jpg",
+        "cast_id": 9,
+        "credit_id": "c9",
+        "order": 8
+      },
+      {
+        "adult": false,
+        "gender": 2,
+        "id": 1010,
+        "known_for_department": "Acting",
+        "name": "Actor 10",
+        "character": "Role 10",
+        "profile_path": "/actor10.jpg",
+        "cast_id": 10,
+        "credit_id": "c10",
+        "order": 9
+      },
+      {
+        "adult": false,
+        "gender": 2,
+        "id": 1011,
+        "known_for_department": "Acting",
+        "name": "Actor 11",
+        "character": "Role 11",
+        "profile_path": "/actor11.jpg",
+        "cast_id": 11,
+        "credit_id": "c11",
+        "order": 10
+      },
+      {
+        "adult": false,
+        "gender": 2,
+        "id": 1012,
+        "known_for_department": "Acting",
+        "name": "Actor 12",
+        "character": "Role 12",
+        "profile_path": "/actor12.jpg",
+        "cast_id": 12,
+        "credit_id": "c12",
+        "order": 11
+      },
+      {
+        "adult": false,
+        "gender": 2,
+        "id": 1013,
+        "known_for_department": "Acting",
+        "name": "Actor 13",
+        "character": "Role 13",
+        "profile_path": "/actor13.jpg",
+        "cast_id": 13,
+        "credit_id": "c13",
+        "order": 12
+      },
+      {
+        "adult": false,
+        "gender": 2,
+        "id": 1014,
+        "known_for_department": "Acting",
+        "name": "Actor 14",
+        "character": "Role 14",
+        "profile_path": "/actor14.jpg",
+        "cast_id": 14,
+        "credit_id": "c14",
+        "order": 13
+      },
+      {
+        "adult": false,
+        "gender": 2,
+        "id": 1015,
+        "known_for_department": "Acting",
+        "name": "Actor 15",
+        "character": "Role 15",
+        "profile_path": "/actor15.jpg",
+        "cast_id": 15,
+        "credit_id": "c15",
+        "order": 14
+      },
+      {
+        "adult": false,
+        "gender": 2,
+        "id": 1016,
+        "known_for_department": "Acting",
+        "name": "Actor 16",
+        "character": "Role 16",
+        "profile_path": "/actor16.jpg",
+        "cast_id": 16,
+        "credit_id": "c16",
+        "order": 15
+      },
+      {
+        "adult": false,
+        "gender": 2,
+        "id": 1017,
+        "known_for_department": "Acting",
+        "name": "Actor 17",
+        "character": "Role 17",
+        "profile_path": "/actor17.jpg",
+        "cast_id": 17,
+        "credit_id": "c17",
+        "order": 16
+      },
+      {
+        "adult": false,
+        "gender": 2,
+        "id": 1018,
+        "known_for_department": "Acting",
+        "name": "Actor 18",
+        "character": "Role 18",
+        "profile_path": "/actor18.jpg",
+        "cast_id": 18,
+        "credit_id": "c18",
+        "order": 17
+      },
+      {
+        "adult": false,
+        "gender": 2,
+        "id": 1019,
+        "known_for_department": "Acting",
+        "name": "Actor 19",
+        "character": "Role 19",
+        "profile_path": "/actor19.jpg",
+        "cast_id": 19,
+        "credit_id": "c19",
+        "order": 18
+      },
+      {
+        "adult": false,
+        "gender": 2,
+        "id": 1020,
+        "known_for_department": "Acting",
+        "name": "Actor 20",
+        "character": "Role 20",
+        "profile_path": "/actor20.jpg",
+        "cast_id": 20,
+        "credit_id": "c20",
+        "order": 19
+      }
+    ],
+    "crew": []
+  },
+  "videos": {
+    "results": [
+      {
+        "iso_639_1": "en",
+        "iso_3166_1": "US",
+        "name": "Vimeo Trailer",
+        "key": "vimeo-trailer",
+        "site": "Vimeo",
+        "size": 1080,
+        "type": "Trailer",
+        "official": true,
+        "id": "id-vimeo-trailer"
+      },
+      {
+        "iso_639_1": "en",
+        "iso_3166_1": "US",
+        "name": "YouTube Teaser",
+        "key": "yt-teaser",
+        "site": "YouTube",
+        "size": 1080,
+        "type": "Teaser",
+        "official": true,
+        "id": "id-yt-teaser"
+      },
+      {
+        "iso_639_1": "en",
+        "iso_3166_1": "US",
+        "name": "YouTube Trailer",
+        "key": "yt-trailer",
+        "site": "YouTube",
+        "size": 1080,
+        "type": "Trailer",
+        "official": true,
+        "id": "id-yt-trailer"
+      }
+    ]
+  },
+  "images": {
+    "backdrops": [],
+    "posters": [],
+    "logos": [
+      {
+        "aspect_ratio": 3.1,
+        "file_path": "/logo-fr.png",
+        "iso_639_1": "fr",
+        "height": 200,
+        "width": 620,
+        "vote_average": 5.0,
+        "vote_count": 1
+      },
+      {
+        "aspect_ratio": 3.1,
+        "file_path": "/logo-en.png",
+        "iso_639_1": "en",
+        "height": 200,
+        "width": 620,
+        "vote_average": 5.3,
+        "vote_count": 4
+      }
+    ]
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "page": 1,
+  "results": [
+    {
+      "adult": false,
+      "backdrop_path": "/backdrop11.jpg",
+      "id": 11,
+      "name": "Show One",
+      "original_language": "en",
+      "original_name": "Show One",
+      "overview": "Overview of Show One.",
+      "poster_path": "/poster11.jpg",
+      "genre_ids": [
+        18,
+        10765
+      ],
+      "popularity": 640.1,
+      "first_air_date": "2021-01-01",
+      "vote_average": 8.6,
+      "vote_count": 2100,
+      "origin_country": [
+        "US"
+      ]
+    }
+  ],
+  "total_pages": 1,
+  "total_results": 1
+}

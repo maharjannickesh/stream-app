@@ -1,0 +1,61 @@
+{
+  "page": 1,
+  "results": [
+    {
+      "adult": false,
+      "backdrop_path": "/backdrop693134.jpg",
+      "id": 693134,
+      "title": "Dune: Part Two",
+      "original_language": "en",
+      "original_title": "Dune: Part Two",
+      "overview": "Overview of Dune: Part Two.",
+      "poster_path": "/poster693134.jpg",
+      "media_type": "movie",
+      "genre_ids": [
+        878,
+        12
+      ],
+      "popularity": 812.4,
+      "release_date": "2024-02-27",
+      "video": false,
+      "vote_average": 8.2,
+      "vote_count": 5400
+    },
+    {
+      "adult": false,
+      "backdrop_path": "/backdrop100088.jpg",
+      "id": 100088,
+      "name": "The Last of Us",
+      "original_language": "en",
+      "original_name": "The Last of Us",
+      "overview": "Overview of The Last of Us.",
+      "poster_path": "/poster100088.jpg",
+      "media_type": "tv",
+      "genre_ids": [
+        18,
+        10765
+      ],
+      "popularity": 640.1,
+      "first_air_date": "2023-01-15",
+      "vote_average": 8.6,
+      "vote_count": 2100,
+      "origin_country": [
+        "US"
+      ]
+    },
+    {
+      "adult": false,
+      "id": 287,
+      "name": "Brad Pitt",
+      "original_name": "Brad Pitt",
+      "media_type": "person",
+      "popularity": 30.5,
+      "gender": 2,
+      "known_for_department": "Acting",
+      "profile_path": "/brad.jpg",
+      "known_for": []
+    }
+  ],
+  "total_pages": 1,
+  "total_results": 3
+}
