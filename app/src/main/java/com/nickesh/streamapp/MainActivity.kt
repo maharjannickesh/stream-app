@@ -14,12 +14,15 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Density
+import com.nickesh.streamapp.ui.theme.Outfit
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -183,6 +186,11 @@ private fun stateKey(screen: Screen): String = when (screen) {
 private fun DesignCanvas(content: @Composable () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = Density(constraints.maxWidth / DESIGN_WIDTH, LocalDensity.current.fontScale)
-        CompositionLocalProvider(LocalDensity provides density, content = content)
+        CompositionLocalProvider(
+            LocalDensity provides density,
+            // App-wide default typeface (Outfit); Text calls that set no family inherit it.
+            LocalTextStyle provides LocalTextStyle.current.merge(TextStyle(fontFamily = Outfit)),
+            content = content,
+        )
     }
 }
