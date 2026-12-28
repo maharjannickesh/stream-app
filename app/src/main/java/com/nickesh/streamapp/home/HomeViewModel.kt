@@ -9,6 +9,8 @@ import com.nickesh.streamapp.data.HomeContent
 import com.nickesh.streamapp.data.HomeLoad
 import com.nickesh.streamapp.data.Kind
 import com.nickesh.streamapp.data.PlayableTitle
+import com.nickesh.streamapp.data.ResumeItem
+import com.nickesh.streamapp.data.ResumeStore
 import com.nickesh.streamapp.data.TitleDetails
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -45,6 +47,7 @@ class HomeViewModel(
     private val loadHome: suspend () -> HomeLoad,
     private val loadDetails: suspend (tmdbId: Int, kind: Kind) -> TitleDetails,
     private val cache: HomeCache,
+    private val resumeStore: ResumeStore,
     private val reduceMotion: () -> Boolean,
     private val now: () -> Long = SystemClock::elapsedRealtime,
     private val io: CoroutineDispatcher = Dispatchers.IO,
@@ -58,14 +61,23 @@ class HomeViewModel(
     private val _details = MutableStateFlow<Map<TitleKey, TitleDetails>>(emptyMap())
     val details: StateFlow<Map<TitleKey, TitleDetails>> = _details.asStateFlow()
 
+    private val _resumeItems = MutableStateFlow<List<ResumeItem>>(emptyList())
+    /** Part-watched titles, most recent first. */
+    val resumeItems: StateFlow<List<ResumeItem>> = _resumeItems.asStateFlow()
+
     private val fetching = mutableSetOf<TitleKey>()
 
     init {
+        refreshResumeItems()
         fetchHome()
         // Ticks only while the home screen is collecting, so no panel opens behind another screen.
         viewModelScope.launch {
             _state.subscriptionCount.map { it > 0 }.distinctUntilChanged().collectLatest { watched ->
-                if (watched) send(HomeEvent.Resume(now()))
+                if (watched) {
+                    send(HomeEvent.Resume(now()))
+                    // Back from the player, what was just watched has moved.
+                    refreshResumeItems()
+                }
                 while (watched) {
                     delay(TICK_MS)
                     send(HomeEvent.Tick(now()))
@@ -89,6 +101,12 @@ class HomeViewModel(
         if (_load.value !is HomeLoad.Failed) return
         _load.value = HomeLoad.Loading
         fetchHome()
+    }
+
+    private fun refreshResumeItems() {
+        viewModelScope.launch {
+            _resumeItems.value = withContext(io) { resumeStore.inProgress() }
+        }
     }
 
     /** Shows the cached home at once if there is one, and brings it up to date behind it. */

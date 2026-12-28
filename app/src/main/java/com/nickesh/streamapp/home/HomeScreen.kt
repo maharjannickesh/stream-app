@@ -37,6 +37,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
@@ -45,6 +46,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nickesh.streamapp.data.HomeContent
 import com.nickesh.streamapp.data.HomeLoad
 import com.nickesh.streamapp.data.PlayableTitle
+import com.nickesh.streamapp.data.ResumeItem
 import com.nickesh.streamapp.ui.PillButton
 import com.nickesh.streamapp.ui.SkeletonBlock
 import com.nickesh.streamapp.ui.onDpad
@@ -57,6 +59,8 @@ private val RowTop = 710.dp
 // With the panel open the row sits just under the pinned nav, and the panel under the row.
 private val RowTopOpen = NavHeight + 12.dp
 private val PanelTop = 476.dp
+// Fixed, so Most Popular does not move when the cards have no second line.
+private val ContinueHeight = 296.dp
 private val ScreenHeight = 1080.dp
 
 @Composable
@@ -64,14 +68,17 @@ fun HomeScreen(
     vm: HomeViewModel,
     onOpenTitle: (PlayableTitle) -> Unit,
     onPlay: (PlayableTitle) -> Unit,
+    onResume: (ResumeItem) -> Unit,
     active: MenuItem,
     onSelect: (MenuItem) -> Unit,
 ) {
     val load by vm.load.collectAsStateWithLifecycle()
     val content = (load as? HomeLoad.Ready)?.content
+    val resumeItems by vm.resumeItems.collectAsStateWithLifecycle()
     val menuFocus = remember { FocusRequester() }
     val playFocus = remember { FocusRequester() }
     val thumbFocus = remember { FocusRequester() }
+    val continueFocus = remember { FocusRequester() }
     val retryFocus = remember { FocusRequester() }
     var navFocused by remember { mutableStateOf(false) }
     // A key was pressed on the nav while there was no content, so the focus there is the user's own.
@@ -100,8 +107,8 @@ fun HomeScreen(
                 },
             )
             is HomeLoad.Ready -> Home(
-                vm, current.content, onOpenTitle, onPlay,
-                menuFocus, playFocus, thumbFocus, userOnNav,
+                vm, current.content, resumeItems, onOpenTitle, onPlay, onResume,
+                menuFocus, playFocus, continueFocus, thumbFocus, userOnNav,
             )
         }
         // One nav for every state, so whatever it has focused stays put when the content arrives.
@@ -119,6 +126,7 @@ fun HomeScreen(
                 when {
                     content == null -> if (load is HomeLoad.Failed) retryFocus.requestFocus()
                     content.slides.isNotEmpty() -> playFocus.requestFocus()
+                    resumeItems.isNotEmpty() -> continueFocus.requestFocus()
                     content.popular.isNotEmpty() -> thumbFocus.requestFocus()
                 }
             },
@@ -136,10 +144,13 @@ fun HomeScreen(
 private fun Home(
     vm: HomeViewModel,
     content: HomeContent,
+    resumeItems: List<ResumeItem>,
     onOpenTitle: (PlayableTitle) -> Unit,
     onPlay: (PlayableTitle) -> Unit,
+    onResume: (ResumeItem) -> Unit,
     menuFocus: FocusRequester,
     playFocus: FocusRequester,
+    continueFocus: FocusRequester,
     thumbFocus: FocusRequester,
     userOnNav: () -> Boolean,
 ) {
@@ -147,6 +158,7 @@ private fun Home(
     val details by vm.details.collectAsStateWithLifecycle()
     val hasSlides = content.slides.isNotEmpty()
     val hasRow = content.popular.isNotEmpty()
+    val hasContinue = resumeItems.isNotEmpty()
 
     fun focused(zone: Zone, thumb: Int = 0) =
         vm.send(HomeEvent.Focus(zone, thumb, SystemClock.elapsedRealtime()))
@@ -155,12 +167,13 @@ private fun Home(
     var focusPlaced by remember { mutableStateOf(false) }
 
     // Puts focus where the state says it was, on first show and on coming back. When the titles are
-    // swapped underneath, focus is only moved if what held it has gone; PopularRow looks after its own.
-    LaunchedEffect(content) {
+    // swapped underneath, focus is only moved if what held it has gone; the rows look after their own.
+    LaunchedEffect(content, hasContinue) {
         val saved = vm.state.value
         val stillThere = when (saved.zone) {
             Zone.MENU -> true
             Zone.SLIDESHOW -> hasSlides
+            Zone.CONTINUE -> hasContinue
             Zone.ROW -> hasRow
         }
         if (focusPlaced && stillThere) return@LaunchedEffect
@@ -172,7 +185,11 @@ private fun Home(
         }
         val target = when {
             saved.zone == Zone.ROW && hasRow -> thumbFocus
+            saved.zone == Zone.CONTINUE && hasContinue -> continueFocus
             saved.zone == Zone.SLIDESHOW && hasSlides -> playFocus
+            // The last card of Continue Watching has just been finished.
+            saved.zone == Zone.CONTINUE && hasSlides -> playFocus
+            saved.zone == Zone.CONTINUE && hasRow -> thumbFocus
             else -> menuFocus
         }
         withFrameNanos {}
@@ -189,13 +206,21 @@ private fun Home(
         label = "panel",
     )
     val panelShown by remember { derivedStateOf { open.value > 0f } }
+    // 1 has the page scrolled down by the Continue Watching row, to bring Most Popular up.
+    val scrolled = animateFloatAsState(
+        targetValue = if (hasContinue && state.zone == Zone.ROW) 1f else 0f,
+        animationSpec = if (state.reduceMotion) snap() else tween(Tokens.PanelMs),
+        label = "scroll",
+    )
+    // What is above Most Popular leaves by the top as the panel opens.
+    fun Modifier.aboveRow(top: Dp) = this
+        .offset {
+            val y = top.toPx() - ContinueHeight.toPx() * scrolled.value - SlideshowHeight.toPx() * open.value
+            IntOffset(0, y.roundToInt())
+        }
+        .graphicsLayer { alpha = 1f - open.value }
 
-    Box(
-        Modifier
-            .fillMaxSize()
-            .offset { IntOffset(0, -(SlideshowHeight.toPx() * open.value).roundToInt()) }
-            .graphicsLayer { alpha = 1f - open.value },
-    ) {
+    Box(Modifier.fillMaxSize().aboveRow(0.dp)) {
         Slideshow(
             slides = content.slides,
             index = state.slide,
@@ -207,7 +232,26 @@ private fun Home(
             onStep = { vm.send(HomeEvent.SlideStep(it, SystemClock.elapsedRealtime())) },
             onFocused = { focused(Zone.SLIDESHOW) },
             onUp = { menuFocus.requestFocus() },
+            onDown = {
+                when {
+                    hasContinue -> continueFocus.requestFocus()
+                    hasRow -> thumbFocus.requestFocus()
+                }
+            },
+        )
+    }
+
+    // An empty row would still draw its heading.
+    if (hasContinue) {
+        ContinueRow(
+            items = resumeItems,
+            active = state.zone == Zone.CONTINUE,
+            rowFocus = continueFocus,
+            onResume = onResume,
+            onFocused = { focused(Zone.CONTINUE) },
+            onUp = { if (hasSlides) playFocus.requestFocus() else menuFocus.requestFocus() },
             onDown = { if (hasRow) thumbFocus.requestFocus() },
+            modifier = Modifier.aboveRow(RowTop).height(ContinueHeight),
         )
     }
 
@@ -236,11 +280,15 @@ private fun Home(
             onUp = {
                 when {
                     state.panelOpen -> vm.send(HomeEvent.ClosePanel)
+                    hasContinue -> continueFocus.requestFocus()
                     hasSlides -> playFocus.requestFocus()
                     else -> menuFocus.requestFocus()
                 }
             },
-            modifier = Modifier.offset { IntOffset(0, lerp(RowTop, RowTopOpen, open.value).roundToPx()) },
+            modifier = Modifier.offset {
+                val below = if (hasContinue) ContinueHeight * (1f - scrolled.value) else 0.dp
+                IntOffset(0, lerp(RowTop + below, RowTopOpen, open.value).roundToPx())
+            },
         )
     }
 }

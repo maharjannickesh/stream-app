@@ -17,16 +17,24 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
@@ -47,15 +55,37 @@ private val ContinueCardH = 169.dp
 // Space around the cards so the focus glow is not cut off flat by the row's bounds.
 private val GlowRoom = 16.dp
 
-/** Part-watched titles; OK resumes. [firstFocus] is attached to the first card. */
+/**
+ * Part-watched titles; OK resumes. [rowFocus] is attached to the card last focused, which is always
+ * in view. [active] says the row is where the focus belongs.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ContinueRow(
     items: List<ResumeItem>,
+    active: Boolean,
+    rowFocus: FocusRequester,
     onResume: (ResumeItem) -> Unit,
-    firstFocus: FocusRequester? = null,
+    onFocused: () -> Unit,
+    onUp: () -> Unit,
+    onDown: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val listState = rememberLazyListState()
+    var focusedKey by rememberSaveable { mutableStateOf<String?>(null) }
+    // Another card takes over if the focused one has gone.
+    val entry = items.indexOfFirst { it.key == focusedKey }.coerceAtLeast(0)
+    val order = items.joinToString { it.key }
+    var shownOrder by rememberSaveable { mutableStateOf(order) }
+    // What was just watched moves to the front, so the row goes back to its start to show it.
+    LaunchedEffect(order) {
+        if (order == shownOrder) return@LaunchedEffect
+        shownOrder = order
+        focusedKey = null
+        listState.scrollToItem(0)
+        withFrameNanos {}
+        if (active) rowFocus.requestFocus()
+    }
     val edge = with(LocalDensity.current) { Tokens.SafeH.toPx() }
     // Scrolls only as far as needed to keep the focused card inside the safe area.
     val keepInSafeArea = remember(edge) {
@@ -79,6 +109,7 @@ fun ContinueRow(
         )
         CompositionLocalProvider(LocalBringIntoViewSpec provides keepInSafeArea) {
             LazyRow(
+                state = listState,
                 contentPadding = PaddingValues(
                     start = Tokens.SafeH,
                     end = Tokens.SafeH,
@@ -92,13 +123,18 @@ fun ContinueRow(
                         ContinueCard(
                             item,
                             Modifier
-                                .then(
-                                    if (i == 0 && firstFocus != null) Modifier.focusRequester(firstFocus)
-                                    else Modifier,
-                                )
+                                .then(if (i == entry) Modifier.focusRequester(rowFocus) else Modifier)
+                                .onFocusChanged {
+                                    if (it.isFocused) {
+                                        focusedKey = item.key
+                                        onFocused()
+                                    }
+                                }
                                 .onDpad { key ->
                                     // Focus must not escape off either end of the row.
                                     when (key) {
+                                        Key.DirectionUp -> true.also { onUp() }
+                                        Key.DirectionDown -> true.also { onDown() }
                                         Key.DirectionLeft -> i == 0
                                         Key.DirectionRight -> i == items.lastIndex
                                         else -> false

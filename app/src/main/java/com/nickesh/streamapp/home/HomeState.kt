@@ -1,6 +1,7 @@
 package com.nickesh.streamapp.home
 
-enum class Zone { MENU, SLIDESHOW, ROW }
+/** [CONTINUE] is the Continue Watching row, [ROW] the Most Popular one. */
+enum class Zone { MENU, SLIDESHOW, CONTINUE, ROW }
 
 data class HomeState(
     val slideCount: Int,

@@ -72,6 +72,7 @@ class MainActivity : ComponentActivity() {
                     repository::load,
                     tmdb::details,
                     cache = HomeCache(applicationContext.cacheDir),
+                    resumeStore = resumeStore,
                     reduceMotion = {
                         Settings.Global.getFloat(
                             resolver,
@@ -128,6 +129,9 @@ class MainActivity : ComponentActivity() {
                     home,
                     onOpenTitle = open,
                     onPlay = playSlide,
+                    onResume = { item ->
+                        play(xtream.resumeUrl(item.kind, item.streamId, item.container), item.title, item)
+                    },
                     active = section,
                     onSelect = navigator::selectSection,
                 )

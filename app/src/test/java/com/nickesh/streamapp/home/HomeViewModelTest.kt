@@ -5,8 +5,11 @@ import com.nickesh.streamapp.data.HomeContent
 import com.nickesh.streamapp.data.HomeLoad
 import com.nickesh.streamapp.data.Kind
 import com.nickesh.streamapp.data.PlayableTitle
+import com.nickesh.streamapp.data.ProviderEntry
+import com.nickesh.streamapp.data.ResumeStore
 import com.nickesh.streamapp.data.TitleDetails
 import com.nickesh.streamapp.data.TitleSummary
+import com.nickesh.streamapp.data.movieResume
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -17,6 +20,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -67,6 +71,7 @@ class HomeViewModelTest {
             TitleDetails(title(id).summary, null, null, null, null, emptyList())
         },
         cache = cache,
+        resumeStore = ResumeStore(folder.root),
         reduceMotion = { false },
         now = { clock },
         io = dispatcher,
@@ -79,6 +84,24 @@ class HomeViewModelTest {
     }
 
     private val old = content(slides = listOf(1, 2), popular = listOf(10, 11, 12, 13))
+
+    @Test
+    fun resumeItems_areReadAtStart_andAgainWhenHomeIsWatchedAgain() = runTest(dispatcher) {
+        val store = ResumeStore(folder.root)
+        fun movie(id: Int) = movieResume(title(id).summary, ProviderEntry(id, Kind.MOVIE, "M", id, null, null, null, null))
+            .copy(positionMs = 500, durationMs = 1_000, updatedAt = id.toLong())
+        store.upsert(movie(1))
+        val vm = viewModel(cache())
+        runCurrent()
+        assertEquals(listOf(movie(1)), vm.resumeItems.value)
+
+        store.upsert(movie(2)) // Watched while away.
+        val home = backgroundScope.launch { vm.state.collect {} }
+        runCurrent()
+        home.cancel()
+
+        assertEquals(listOf(movie(2), movie(1)), vm.resumeItems.value)
+    }
 
     @Test
     fun cachePresent_emitsReadyImmediately_noLoading() = runTest(dispatcher) {
