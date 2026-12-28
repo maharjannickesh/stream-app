@@ -108,7 +108,7 @@ private fun HomeState.rebind(e: HomeEvent.Rebind): HomeState {
 private fun HomeState.focus(e: HomeEvent.Focus): HomeState = when {
     e.zone != Zone.ROW -> copy(zone = e.zone, panelOpen = false, thumbFocusedAtMs = null)
     // A repeated focus report for the same thumbnail must not restart the dwell.
-    zone == Zone.ROW && e.thumb == thumb && thumbFocusedAtMs != null -> this
+    zone == Zone.ROW && e.thumb == thumb && (thumbFocusedAtMs != null || dismissedThumb == thumb) -> this
     else -> copy(
         zone = Zone.ROW,
         thumb = e.thumb,

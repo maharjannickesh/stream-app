@@ -152,6 +152,13 @@ class HomeStateTest {
     }
 
     @Test
+    fun refocusingTheDismissedThumb_doesNotRearm() {
+        val s = dismissedAtThumb2().focus(Zone.ROW, thumb = 2, nowMs = 4000)
+        assertNull(s.thumbFocusedAtMs)
+        assertFalse(s.tick(4000 + DWELL_MS).panelOpen)
+    }
+
+    @Test
     fun movingToADifferentThumb_rearmsTheDwell() {
         val s = dismissedAtThumb2().tick(10_000).focus(Zone.ROW, thumb = 3, nowMs = 11_000)
         assertNull(s.dismissedThumb)
