@@ -1,0 +1,42 @@
+package com.nickesh.streamapp.config
+
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AppConfigTest {
+    private val full = AppConfig("http://host", "user", "pass", "tmdb", "wyzie", "ne")
+
+    @Test
+    fun isConfigured_allRequiredPresent_true() {
+        assertTrue(full.isConfigured)
+    }
+
+    @Test
+    fun isConfigured_wyzieKeyAndLanguageNotRequired() {
+        assertTrue(full.copy(wyzieKey = "", subtitleLang = "").isConfigured)
+    }
+
+    @Test
+    fun isConfigured_anyRequiredBlank_false() {
+        assertFalse(full.copy(xtreamHost = "").isConfigured)
+        assertFalse(full.copy(xtreamUser = " ").isConfigured)
+        assertFalse(full.copy(xtreamPass = "").isConfigured)
+        assertFalse(full.copy(tmdbKey = "\t").isConfigured)
+    }
+
+    @Test
+    fun defaults_areUnconfiguredAndEnglish() {
+        assertFalse(AppConfig().isConfigured)
+        assertEquals("en", AppConfig().subtitleLang)
+    }
+
+    @Test
+    fun json_roundTrips() {
+        val json = Json.encodeToString(AppConfig.serializer(), full)
+
+        assertEquals(full, Json.decodeFromString(AppConfig.serializer(), json))
+    }
+}
