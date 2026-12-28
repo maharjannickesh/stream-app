@@ -22,7 +22,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,9 +87,19 @@ private fun Home(
     fun focused(zone: Zone, thumb: Int = 0) =
         vm.send(HomeEvent.Focus(zone, thumb, SystemClock.elapsedRealtime()))
 
-    // Puts focus where the state says it was, on first show and on coming back.
+    // False again after leaving the screen, so coming back restores focus.
+    var focusPlaced by remember { mutableStateOf(false) }
+
+    // Puts focus where the state says it was, on first show and on coming back. When the titles are
+    // swapped underneath, focus is only moved if what held it has gone; PopularRow looks after its own.
     LaunchedEffect(content) {
         val saved = vm.state.value
+        val stillThere = when (saved.zone) {
+            Zone.MENU -> true
+            Zone.SLIDESHOW -> hasSlides
+            Zone.ROW -> hasRow
+        }
+        if (focusPlaced && stillThere) return@LaunchedEffect
         val target = when {
             saved.zone == Zone.ROW && hasRow -> thumbFocus
             saved.zone == Zone.SLIDESHOW && hasSlides -> playFocus
@@ -95,6 +107,7 @@ private fun Home(
         }
         withFrameNanos {}
         target.requestFocus()
+        focusPlaced = true
     }
 
     BackHandler(enabled = state.panelOpen) { vm.send(HomeEvent.ClosePanel) }

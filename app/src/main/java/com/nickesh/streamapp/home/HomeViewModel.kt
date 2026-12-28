@@ -115,16 +115,18 @@ class HomeViewModel(
         content.slides.forEach(::fetchDetails)
     }
 
-    /** A failed refresh is ignored: what is on screen still works. */
+    /** A failed or empty refresh is ignored: what is on screen still works. */
     private fun refreshInBackground() {
         viewModelScope.launch {
             val result = loadHome()
-            if (result is HomeLoad.Ready) {
+            if (result is HomeLoad.Ready && !result.content.isEmpty()) {
                 applyRefresh(result.content)
                 save(result.content)
             }
         }
     }
+
+    private fun HomeContent.isEmpty() = slides.isEmpty() && popular.isEmpty()
 
     /** Swaps [content] in under the user, with the focus staying on the same titles. */
     private fun applyRefresh(content: HomeContent) {

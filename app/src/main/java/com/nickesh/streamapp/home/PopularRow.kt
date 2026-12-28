@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,6 +72,20 @@ fun PopularRow(
                     else -> 0f
                 }
         }
+    }
+    // New titles can leave the focused poster outside what the row is showing.
+    LaunchedEffect(titles) {
+        if (state.zone != Zone.ROW) return@LaunchedEffect
+        withFrameNanos {}
+        val layout = listState.layoutInfo
+        val safeEnd = layout.viewportEndOffset - layout.afterContentPadding
+        val inView = layout.visibleItemsInfo.any {
+            it.index == state.thumb && it.offset >= 0 && it.offset + it.size <= safeEnd
+        }
+        if (!inView) listState.animateScrollToItem(state.thumb)
+        // The focused title may have left the row, taking focus with it.
+        withFrameNanos {}
+        thumbFocus.requestFocus()
     }
     Column(modifier) {
         Text(

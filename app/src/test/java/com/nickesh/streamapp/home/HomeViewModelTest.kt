@@ -161,4 +161,16 @@ class HomeViewModelTest {
         assertEquals(HomeLoad.Ready(old), vm.load.value)
         assertEquals(old, cache().read())
     }
+
+    @Test
+    fun refreshEmpty_keepsCachedContent_andDoesNotWriteTheCache() = runTest(dispatcher) {
+        val vm = viewModel(cacheHolding(old))
+        advanceUntilIdle()
+        loaded.complete(HomeLoad.Ready(content(slides = emptyList(), popular = emptyList())))
+        advanceUntilIdle()
+        assertEquals(HomeLoad.Ready(old), vm.load.value)
+        // The one is the age check of the first read.
+        assertEquals(1, cacheClockReads)
+        assertEquals(old, cache().read())
+    }
 }
