@@ -7,7 +7,7 @@ pluginManagement {
 }
 
 plugins {
-    // Provisions the JDK named by kotlin { jvmToolchain(21) } and by
+    // Provisions the JDK named by kotlin { jvmToolchain(21) }.
     id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
 }
 
