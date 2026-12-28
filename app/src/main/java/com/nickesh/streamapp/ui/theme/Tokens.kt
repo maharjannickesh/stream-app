@@ -35,7 +35,4 @@ object Tokens {
     val FocusBorder = 4.dp
     const val FocusMs = 150
     const val PanelMs = 350
-
-    val PosterW = 220.dp
-    val PosterH = 330.dp
 }

@@ -3,12 +3,14 @@ package com.nickesh.streamapp.home
 import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -35,11 +37,14 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nickesh.streamapp.data.PlayableTitle
@@ -126,8 +131,31 @@ fun PopularRow(
                         Artwork(
                             title.summary.backdropUrl ?: title.summary.posterUrl,
                             Modifier.fillMaxSize().clip(RoundedCornerShape(Tokens.CardRadius)),
-                            label = title.summary.title,
                         )
+                        // Backdrops carry no title text, so each card names itself.
+                        Box(
+                            Modifier
+                                .align(Alignment.BottomStart)
+                                .fillMaxWidth()
+                                .height(80.dp)
+                                .clip(RoundedCornerShape(bottomStart = Tokens.CardRadius, bottomEnd = Tokens.CardRadius))
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color.Transparent, Tokens.Background.copy(alpha = 0.9f)),
+                                    ),
+                                ),
+                            contentAlignment = Alignment.BottomStart,
+                        ) {
+                            Text(
+                                title.summary.title,
+                                Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                color = Tokens.Text,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                         if (i == state.thumb) {
                             DwellRing(state, Modifier.align(Alignment.TopEnd).padding(12.dp))
                         }
