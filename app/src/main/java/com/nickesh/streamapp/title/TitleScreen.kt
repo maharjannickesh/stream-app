@@ -62,10 +62,10 @@ import com.nickesh.streamapp.data.TitleDetails
 import com.nickesh.streamapp.ui.Artwork
 import com.nickesh.streamapp.ui.NO_DESCRIPTION
 import com.nickesh.streamapp.ui.PillButton
+import com.nickesh.streamapp.ui.RingInset
 import com.nickesh.streamapp.ui.SkeletonBlock
-import com.nickesh.streamapp.ui.activeTint
-import com.nickesh.streamapp.ui.glass
 import com.nickesh.streamapp.ui.onDpad
+import com.nickesh.streamapp.ui.ringedPill
 import com.nickesh.streamapp.ui.theme.Tokens
 import com.nickesh.streamapp.ui.tvFocusable
 
@@ -308,19 +308,16 @@ private fun SeasonTabs(seasons: List<Int>, selected: Int, onSelect: (Int) -> Uni
                 .focusGroup()
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = Tokens.SafeH, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                // The ring's gap is outside the pill, so it comes off the margins and spacing.
+                .padding(horizontal = Tokens.SafeH - RingInset),
+            horizontalArrangement = Arrangement.spacedBy(16.dp - RingInset * 2),
         ) {
             seasons.forEachIndexed { i, season ->
-                var focused by remember { mutableStateOf(false) }
                 Box(
                     Modifier
-                        .onFocusChanged { focused = it.isFocused }
                         .then(if (season == selected) Modifier.focusRequester(selectedFocus) else Modifier)
                         .rowEnds(i, seasons.lastIndex)
-                        .tvFocusable(PillShape) { onSelect(season) }
-                        .focusFill(focused, PillShape)
-                        .then(if (season == selected) Modifier.activeTint(PillShape) else Modifier.glass(PillShape))
+                        .ringedPill(primary = false, selected = season == selected) { onSelect(season) }
                         .padding(horizontal = 26.dp, vertical = 12.dp),
                 ) {
                     Text(
@@ -392,20 +389,16 @@ private fun OtherSources(sources: List<ProviderEntry>, onPlay: (ProviderEntry) -
         SafeAreaScrolling {
             LazyRow(
                 modifier = Modifier.focusRestorer(first),
-                contentPadding = PaddingValues(horizontal = Tokens.SafeH, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                contentPadding = PaddingValues(horizontal = Tokens.SafeH - RingInset),
+                horizontalArrangement = Arrangement.spacedBy(16.dp - RingInset * 2),
             ) {
                 itemsIndexed(sources) { i, source ->
-                    var focused by remember { mutableStateOf(false) }
                     Box(
                         Modifier
-                            .onFocusChanged { focused = it.isFocused }
                             .then(if (i == 0) Modifier.focusRequester(first) else Modifier)
                             .rowEnds(i, sources.lastIndex)
                             .onDpad { it == Key.DirectionDown }
-                            .tvFocusable(PillShape) { onPlay(source) }
-                            .focusFill(focused, PillShape)
-                            .glass(PillShape)
+                            .ringedPill(primary = false) { onPlay(source) }
                             .padding(horizontal = 26.dp, vertical = 12.dp),
                     ) {
                         Text(

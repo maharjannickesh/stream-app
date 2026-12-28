@@ -222,8 +222,7 @@ private fun Home(
                 }
                 .graphicsLayer { alpha = open.value }
                 .fillMaxWidth()
-                .height(ScreenHeight - PanelTop - Tokens.SafeV)
-                .padding(horizontal = Tokens.SafeH),
+                .height(ScreenHeight - PanelTop),
         )
     }
 

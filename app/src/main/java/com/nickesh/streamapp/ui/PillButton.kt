@@ -30,9 +30,9 @@ val RingInset = 9.dp
 /**
  * A pill whose fill is inset from the focus ring. Focusing darkens that gap, so the ring stands
  * clear of the fill even on the near-white [primary] one. Size and padding modifiers that follow
- * apply to the fill, which the ring surrounds by [RingInset].
+ * apply to the fill, which the ring surrounds by [RingInset]. A [selected] glass pill is tinted.
  */
-fun Modifier.ringedPill(primary: Boolean, onClick: () -> Unit): Modifier = composed {
+fun Modifier.ringedPill(primary: Boolean, selected: Boolean = false, onClick: () -> Unit): Modifier = composed {
     var focused by remember { mutableStateOf(false) }
     val outer = RoundedCornerShape(Tokens.ButtonRadius + RingInset)
     val pill = RoundedCornerShape(Tokens.ButtonRadius)
@@ -42,7 +42,13 @@ fun Modifier.ringedPill(primary: Boolean, onClick: () -> Unit): Modifier = compo
         .drawBehind { if (focused) evenGlow((Tokens.ButtonRadius + RingInset).toPx()) }
         .background(if (focused) Tokens.Background else Color.Transparent, outer)
         .padding(RingInset)
-        .then(if (primary) Modifier.background(Tokens.Accent, pill) else Modifier.glass(pill))
+        .then(
+            when {
+                primary -> Modifier.background(Tokens.Accent, pill)
+                selected -> Modifier.activeTint(pill)
+                else -> Modifier.glass(pill)
+            },
+        )
 }
 
 private val GlowWidth = 10.dp
@@ -72,7 +78,7 @@ fun PillButton(
 ) {
     Box(
         modifier
-            .ringedPill(primary, onClick)
+            .ringedPill(primary, onClick = onClick)
             .padding(horizontal = 36.dp, vertical = 12.dp),
     ) {
         Text(
