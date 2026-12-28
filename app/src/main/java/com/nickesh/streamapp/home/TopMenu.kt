@@ -2,10 +2,6 @@ package com.nickesh.streamapp.home
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -15,13 +11,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -37,15 +28,17 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.nickesh.streamapp.ui.activeTint
+import com.nickesh.streamapp.ui.RingInset
 import com.nickesh.streamapp.ui.onDpad
+import com.nickesh.streamapp.ui.ringedPill
 import com.nickesh.streamapp.ui.theme.Tokens
-import com.nickesh.streamapp.ui.tvFocusable
 
 enum class MenuItem { HOME, SERVICES, LIVE_TV, SEARCH, AI, SETTINGS }
 
-/** Height of the glass bar pinned to the top of the home screen. */
-val MenuBarHeight = 132.dp
+/** The room the nav takes at the top of a section page, for laying out what goes under it. */
+val NavHeight = 132.dp
+
+private val ScrimHeight = 170.dp
 
 private fun icon(path: String): ImageVector =
     ImageVector.Builder(
@@ -76,85 +69,84 @@ private val GearIcon = icon(
 )
 
 /**
- * The floating menu: the section group centred, AI and Settings in the right corner.
- * [menuFocus] lands on the item last opened, until focus moves down out of the menu; then on Home.
+ * The nav shared by the section pages: the section pills centred, AI and Settings in the right
+ * corner, and [active] filled in. [menuFocus] lands on the active pill.
  */
 @Composable
 fun TopMenu(
+    active: MenuItem,
     menuFocus: FocusRequester,
-    onMenu: (MenuItem) -> Unit,
+    onSelect: (MenuItem) -> Unit,
     onFocused: () -> Unit,
     onDown: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // Survives the menu leaving the screen, so Back from a section lands on the item that opened it.
-    var opened by rememberSaveable { mutableStateOf(MenuItem.HOME) }
-    fun open(item: MenuItem) {
-        opened = item
-        onMenu(item)
-    }
     fun Modifier.landing(item: MenuItem) =
-        if (item == opened) focusRequester(menuFocus) else this
+        if (item == active) focusRequester(menuFocus) else this
+    // The ring's gap is outside the pill, so it comes off the margins for the pills to sit on them.
+    val top = Tokens.SafeV - RingInset
+    val spacing = 20.dp - RingInset * 2
 
     Box(
         modifier
             .fillMaxWidth()
-            .height(200.dp)
+            .height(ScrimHeight)
+            // Only a soft shade, so the pills stay legible over a bright hero.
             .background(
-                Brush.verticalGradient(listOf(Tokens.Background.copy(alpha = 0.75f), Color.Transparent)),
+                Brush.verticalGradient(listOf(Tokens.Background.copy(alpha = 0.6f), Color.Transparent)),
             )
             .onFocusChanged { if (it.hasFocus) onFocused() }
             .onDpad { key ->
                 when (key) {
-                    Key.DirectionDown -> true.also {
-                        opened = MenuItem.HOME
-                        onDown()
-                    }
+                    Key.DirectionDown -> true.also { onDown() }
                     Key.DirectionUp -> true
                     else -> false
                 }
             },
     ) {
-        // The glass bar itself: fill and a bottom hairline only, as it runs edge to edge.
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(MenuBarHeight)
-                .background(Tokens.GlassFill)
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Tokens.GlassHighlight)))
-                .drawBehind {
-                    val line = 1.dp.toPx()
-                    drawRect(Tokens.GlassBorder, Offset(0f, size.height - line), Size(size.width, line))
-                },
-        )
         Row(
-            Modifier.align(Alignment.TopCenter).padding(top = Tokens.SafeV),
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            Modifier.align(Alignment.TopCenter).padding(top = top),
+            horizontalArrangement = Arrangement.spacedBy(spacing),
         ) {
             MenuButton(
                 "Home",
-                current = true,
+                current = active == MenuItem.HOME,
                 // Focus must not escape off either end of the menu.
                 modifier = Modifier.landing(MenuItem.HOME).onDpad { it == Key.DirectionLeft },
-            ) { open(MenuItem.HOME) }
-            MenuButton("Services", Modifier.landing(MenuItem.SERVICES)) { open(MenuItem.SERVICES) }
-            MenuButton("Live TV", Modifier.landing(MenuItem.LIVE_TV)) { open(MenuItem.LIVE_TV) }
-            MenuButton("Search", Modifier.landing(MenuItem.SEARCH), icon = SearchIcon) {
-                open(MenuItem.SEARCH)
-            }
+            ) { onSelect(MenuItem.HOME) }
+            MenuButton(
+                "Services",
+                current = active == MenuItem.SERVICES,
+                modifier = Modifier.landing(MenuItem.SERVICES),
+            ) { onSelect(MenuItem.SERVICES) }
+            MenuButton(
+                "Live TV",
+                current = active == MenuItem.LIVE_TV,
+                modifier = Modifier.landing(MenuItem.LIVE_TV),
+            ) { onSelect(MenuItem.LIVE_TV) }
+            MenuButton(
+                "Search",
+                current = active == MenuItem.SEARCH,
+                modifier = Modifier.landing(MenuItem.SEARCH),
+                icon = SearchIcon,
+            ) { onSelect(MenuItem.SEARCH) }
         }
         Row(
-            Modifier.align(Alignment.TopEnd).padding(top = Tokens.SafeV, end = Tokens.SafeH),
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            Modifier.align(Alignment.TopEnd).padding(top = top, end = Tokens.SafeH - RingInset),
+            horizontalArrangement = Arrangement.spacedBy(spacing),
         ) {
-            MenuButton("AI", Modifier.landing(MenuItem.AI), icon = SparkleIcon) {
-                open(MenuItem.AI)
-            }
+            MenuButton(
+                "AI",
+                current = active == MenuItem.AI,
+                modifier = Modifier.landing(MenuItem.AI),
+                icon = SparkleIcon,
+            ) { onSelect(MenuItem.AI) }
             MenuButton(
                 null,
+                current = active == MenuItem.SETTINGS,
                 icon = GearIcon,
                 modifier = Modifier.landing(MenuItem.SETTINGS).onDpad { it == Key.DirectionRight },
-            ) { open(MenuItem.SETTINGS) }
+            ) { onSelect(MenuItem.SETTINGS) }
         }
     }
 }
@@ -162,27 +154,17 @@ fun TopMenu(
 @Composable
 private fun MenuButton(
     label: String?,
+    current: Boolean,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
-    current: Boolean = false,
     onClick: () -> Unit,
 ) {
-    var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(Tokens.MenuItemRadius)
-    val content = if (current || focused) Tokens.Focus else Tokens.TextSecondary
+    val content = if (current) Tokens.AccentInk else Tokens.Text
     Row(
         modifier
+            .ringedPill(primary = current, onClick = onClick)
             .height(60.dp)
-            .onFocusChanged { focused = it.isFocused }
-            .tvFocusable(shape, onClick)
-            .then(
-                if (current) {
-                    Modifier.activeTint(shape)
-                } else {
-                    Modifier
-                },
-            )
-            .padding(horizontal = 22.dp),
+            .padding(horizontal = 24.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
@@ -199,7 +181,7 @@ private fun MenuButton(
                 label,
                 color = content,
                 fontSize = 26.sp,
-                fontWeight = if (current) FontWeight.Bold else FontWeight.Medium,
+                fontWeight = FontWeight.Bold,
             )
         }
     }

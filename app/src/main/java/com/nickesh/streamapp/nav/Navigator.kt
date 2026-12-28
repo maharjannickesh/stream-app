@@ -16,7 +16,14 @@ sealed interface Screen {
     }
 }
 
-/** The screens on top of each other, Home at the bottom. Only the last one is shown. */
+/** The section a screen is the base of; null for the screens that stack on top of one. */
+fun sectionOf(screen: Screen): MenuItem? = when (screen) {
+    Screen.Home -> MenuItem.HOME
+    is Screen.Placeholder -> screen.item
+    is Screen.Title, is Screen.Player -> null
+}
+
+/** The screens on top of each other, a section at the bottom. Only the last one is shown. */
 class Navigator {
     private val _stack = MutableStateFlow<List<Screen>>(listOf(Screen.Home))
     val stack: StateFlow<List<Screen>> = _stack.asStateFlow()
@@ -26,7 +33,12 @@ class Navigator {
         if (_stack.value.last() != s) _stack.value = _stack.value + s
     }
 
-    /** False when only Home is left, which is never removed. */
+    /** Jumps to a section, dropping whatever was stacked: there is no Back between sections. */
+    fun selectSection(item: MenuItem) {
+        _stack.value = listOf(if (item == MenuItem.HOME) Screen.Home else Screen.Placeholder(item))
+    }
+
+    /** False when only the section is left, which is never removed. */
     fun pop(): Boolean {
         if (_stack.value.size == 1) return false
         _stack.value = _stack.value.dropLast(1)

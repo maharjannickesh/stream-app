@@ -37,6 +37,7 @@ import com.nickesh.streamapp.home.HomeViewModel
 import com.nickesh.streamapp.home.MenuItem
 import com.nickesh.streamapp.nav.Navigator
 import com.nickesh.streamapp.nav.Screen
+import com.nickesh.streamapp.nav.sectionOf
 import com.nickesh.streamapp.player.PlayerScreen
 import com.nickesh.streamapp.title.TitleScreen
 import com.nickesh.streamapp.title.TitleViewModel
@@ -95,6 +96,8 @@ class MainActivity : ComponentActivity() {
         // Keeps each screen's scroll positions for when it is uncovered again.
         val saved = rememberSaveableStateHolder()
         val top = stack.last()
+        // Only section pages draw the nav, so the fallback is never seen.
+        val section = sectionOf(top) ?: MenuItem.HOME
         val open = { title: PlayableTitle -> navigator.push(Screen.Title(title)) }
 
         val back: () -> Unit = { if (navigator.pop()) saved.removeState(stateKey(top)) }
@@ -116,12 +119,16 @@ class MainActivity : ComponentActivity() {
                     home,
                     onOpenTitle = open,
                     onPlay = playSlide,
-                    onMenu = { if (it != MenuItem.HOME) navigator.push(Screen.Placeholder(it)) },
+                    active = section,
+                    onSelect = navigator::selectSection,
                 )
                 is Screen.Title -> key(stateKey(top)) {
                     TitleScreen(titleViewModel(top.title), onPlay = play, onTrailer = ::openTrailer)
                 }
-                is Screen.Placeholder -> PlaceholderScreen(top.item)
+                is Screen.Placeholder -> PlaceholderScreen(
+                    active = section,
+                    onSelect = navigator::selectSection,
+                )
                 is Screen.Player -> PlayerScreen(top.url, top.label, onExit = back)
             }
         }

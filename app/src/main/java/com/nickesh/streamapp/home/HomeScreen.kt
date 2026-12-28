@@ -47,8 +47,8 @@ import kotlin.math.roundToInt
 
 // At rest the row's label and cards end at 1017, inside the bottom safe area even when scaled.
 private val RowTop = 800.dp
-// With the panel open the row sits just under the pinned menu, and the panel under the row.
-private val RowTopOpen = MenuBarHeight + 12.dp
+// With the panel open the row sits just under the pinned nav, and the panel under the row.
+private val RowTopOpen = NavHeight + 12.dp
 private val PanelTop = 392.dp
 private val ScreenHeight = 1080.dp
 
@@ -57,14 +57,15 @@ fun HomeScreen(
     vm: HomeViewModel,
     onOpenTitle: (PlayableTitle) -> Unit,
     onPlay: (PlayableTitle) -> Unit,
-    onMenu: (MenuItem) -> Unit,
+    active: MenuItem,
+    onSelect: (MenuItem) -> Unit,
 ) {
     val load by vm.load.collectAsStateWithLifecycle()
     Box(Modifier.fillMaxSize().background(Tokens.Background)) {
         when (val current = load) {
             HomeLoad.Loading -> Skeleton()
             is HomeLoad.Failed -> Failure(current.message, vm::retry)
-            is HomeLoad.Ready -> Home(vm, current.content, onOpenTitle, onPlay, onMenu)
+            is HomeLoad.Ready -> Home(vm, current.content, onOpenTitle, onPlay, active, onSelect)
         }
     }
 }
@@ -75,7 +76,8 @@ private fun Home(
     content: HomeContent,
     onOpenTitle: (PlayableTitle) -> Unit,
     onPlay: (PlayableTitle) -> Unit,
-    onMenu: (MenuItem) -> Unit,
+    active: MenuItem,
+    onSelect: (MenuItem) -> Unit,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val details by vm.details.collectAsStateWithLifecycle()
@@ -142,10 +144,11 @@ private fun Home(
         )
     }
 
-    // Outside the slideshow's layer, so the bar stays put while the preview panel is open.
+    // Outside the slideshow's layer, so the nav stays put while the preview panel is open.
     TopMenu(
+        active = active,
         menuFocus = menuFocus,
-        onMenu = onMenu,
+        onSelect = onSelect,
         onFocused = { focused(Zone.MENU) },
         onDown = {
             if (hasSlides) playFocus.requestFocus() else if (hasRow) thumbFocus.requestFocus()

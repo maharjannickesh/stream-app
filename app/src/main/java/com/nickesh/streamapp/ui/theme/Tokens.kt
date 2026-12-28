@@ -20,7 +20,6 @@ object Tokens {
     val GlassHighlight = Color.White.copy(alpha = 0.06f)
 
     val ButtonRadius = 28.dp
-    val MenuItemRadius = 16.dp
     val CardRadius = 14.dp
     val PanelRadius = 24.dp
 
