@@ -153,7 +153,6 @@ class ServicesRepositoryTest {
             val repo = ServicesRepository(source, { throw IOException("http://host/secret") })
 
             assertEquals(CategoryHome(emptyList(), emptyList()), repo.categoryHome(Kind.MOVIE))
-            assertEquals(emptyList<PlayableTitle>() to false, repo.genrePage(Kind.MOVIE, 10, 1))
         } finally {
             logger.removeHandler(handler)
         }
@@ -263,10 +262,9 @@ class ServicesRepositoryTest {
             { if (++reads == 1) throw IOException("no") else listOf(entry(MATCHING)) },
         )
 
-        val (first, _) = repo.genrePage(Kind.MOVIE, 10, 1)
+        assertThrowsIo { repo.genrePage(Kind.MOVIE, 10, 1) }
         val (second, _) = repo.genrePage(Kind.MOVIE, 10, 1)
 
-        assertTrue(first.isEmpty())
         assertEquals(listOf(MATCHING), second.ids())
     }
 
@@ -286,6 +284,31 @@ class ServicesRepositoryTest {
 
         assertEquals(listOf(300, 100), home.rails.map { it.id })
         assertEquals(300L, currentTime)
+    }
+
+    @Test
+    fun `a failed listing is thrown rather than passed off as the end`() = runTest {
+        val source = FakeSource(
+            onDiscover = { _, _ -> throw IOException("no") },
+            onSearch = { _, _ -> throw IOException("no") },
+        )
+        val repo = repo(source)
+
+        assertThrowsIo { repo.genrePage(Kind.MOVIE, 10, 1) }
+        assertThrowsIo { repo.search(Kind.MOVIE, "a", 1) }
+    }
+
+    @Test
+    fun `a listing without a catalog is thrown`() = runTest {
+        val repo = ServicesRepository(FakeSource(), { throw IOException("no") })
+
+        assertThrowsIo { repo.genrePage(Kind.MOVIE, 10, 1) }
+        assertThrowsIo { repo.search(Kind.MOVIE, "a", 1) }
+    }
+
+    private suspend fun assertThrowsIo(block: suspend () -> Unit) {
+        val thrown = runCatching { block() }.exceptionOrNull()
+        assertTrue("threw $thrown", thrown is IOException)
     }
 
     @Test

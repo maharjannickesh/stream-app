@@ -55,8 +55,9 @@ fun defaultRails(kind: Kind): List<Pair<Int, String>> = when (kind) {
 }
 
 /**
- * The Movies and Series sections: TMDB listings narrowed to what the provider can play. A failure
- * yields empty results, so a [categoryHome] with nothing in it means the screen could not load.
+ * The Movies and Series sections: TMDB listings narrowed to what the provider can play.
+ * [categoryHome] leaves out whatever failed, so one with nothing in it means the screen could not
+ * load. [genrePage] and [search] throw, so that a pager can tell a failure from the end.
  */
 class ServicesRepository(
     private val source: TitleSource,
@@ -67,7 +68,7 @@ class ServicesRepository(
     private var cachedMatcher: CatalogMatcher? = null
 
     suspend fun categoryHome(kind: Kind): CategoryHome {
-        val matcher = matcher() ?: return CategoryHome(emptyList(), emptyList())
+        val matcher = attempt { matcher() } ?: return CategoryHome(emptyList(), emptyList())
         return coroutineScope {
             val hero = async {
                 attempt { matcher.playable(source.trending(kind)).take(MAX_HERO) }.orEmpty()
@@ -106,21 +107,20 @@ class ServicesRepository(
     private suspend fun listing(
         fetch: suspend () -> TitlePage,
     ): Pair<List<PlayableTitle>, Boolean> {
-        val result = attempt { fetch() } ?: return emptyList<PlayableTitle>() to false
-        val matcher = matcher() ?: return emptyList<PlayableTitle>() to false
-        return matcher.playable(result.titles) to result.hasMore
+        val result = fetch()
+        return matcher().playable(result.titles) to result.hasMore
     }
 
     /**
-     * Built once and kept, since reading and indexing the catalog takes seconds on a TV. Null when
-     * the catalog cannot be had, which is not kept, so the next call tries again.
+     * Built once and kept, since reading and indexing the catalog takes seconds on a TV. A failure
+     * to read the catalog is thrown and nothing is kept, so the next call tries again.
      */
-    private suspend fun matcher(): CatalogMatcher? = matcherLock.withLock {
-        cachedMatcher ?: attempt {
+    private suspend fun matcher(): CatalogMatcher = matcherLock.withLock {
+        cachedMatcher ?: run {
             val entries = entriesProvider()
             // Indexing tens of thousands of entries is too slow for the caller's thread.
             withContext(Dispatchers.Default) { CatalogMatcher(entries) }
-        }?.also { cachedMatcher = it }
+        }.also { cachedMatcher = it }
     }
 
     private suspend fun CatalogMatcher.playable(titles: List<TitleSummary>): List<PlayableTitle> =
