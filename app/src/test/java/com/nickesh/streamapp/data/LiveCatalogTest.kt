@@ -1,6 +1,8 @@
 package com.nickesh.streamapp.data
 
 import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
@@ -9,6 +11,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -162,5 +165,82 @@ class LiveCatalogTest {
         old.channels("12")
 
         assertEquals(emptyList<String>(), folder.root.list()!!.toList())
+    }
+
+    @Test
+    fun `a refresh fetches past a fresh cache and rewrites it`() = runTest {
+        enqueue(categories)
+        enqueue("[${stream(1)}]")
+        enqueue("""[{"category_id":"13","category_name":"UK| PPV"}]""")
+        enqueue("[${stream(2)}]")
+        catalog().categories()
+        catalog().channels("12")
+
+        val fresh = catalog()
+        assertEquals(listOf(LiveCategory("13", "UK| PPV")), fresh.refreshCategories())
+        assertEquals(listOf(channel(2)), fresh.refreshChannels("12"))
+        assertEquals(4, server.requestCount)
+        // What the next reader gets is what was just fetched.
+        assertEquals(listOf(LiveCategory("13", "UK| PPV")), catalog().categories())
+        assertEquals(listOf(channel(2)), catalog().channels("12"))
+        assertEquals(4, server.requestCount)
+    }
+
+    @Test
+    fun `a refresh that fails leaves the cache as it was`() = runTest {
+        enqueue("[${stream(1)}]")
+        server.enqueue(MockResponse().setResponseCode(500))
+        catalog().channels("12")
+
+        assertThrows(IOException::class.java) { runBlocking { catalog().refreshChannels("12") } }
+        assertEquals(listOf(channel(1)), catalog().channels("12"))
+    }
+
+    @Test
+    fun `an empty refresh does not overwrite a good cache`() = runTest {
+        enqueue(categories)
+        enqueue("[${stream(1)}]")
+        enqueue("[]")
+        enqueue("[]")
+        catalog().categories()
+        catalog().channels("12")
+
+        assertEquals(1, catalog().refreshCategories().size)
+        assertEquals(listOf(channel(1)), catalog().refreshChannels("12"))
+        assertEquals(1, catalog().categories().size)
+        assertEquals(listOf(channel(1)), catalog().channels("12"))
+    }
+
+    @Test
+    fun `a refresh writes nothing secret`() = runTest {
+        enqueue("[${stream(1, "http://${server.hostName}:${server.port}/$PASSWORD.png")}]")
+
+        assertEquals(listOf(channel(1, logo = null)), catalog().refreshChannels("12"))
+        val text = file("live_ch_12.json").readText()
+        assertFalse(text.contains(server.hostName, ignoreCase = true))
+        assertFalse(PASSWORD in text)
+    }
+
+    @Test
+    fun `a refresh by a catalog made before a clear writes nothing`() = runTest {
+        enqueue(categories)
+        enqueue("[${stream(1)}]")
+        val old = catalog()
+
+        LiveCatalog.clear(folder.root)
+        old.refreshCategories()
+        old.refreshChannels("12")
+
+        assertEquals(emptyList<String>(), folder.root.list()!!.toList())
+    }
+
+    @Test
+    fun `there is a cache only once the categories are written and until they expire`() = runTest {
+        assertFalse(catalog().hasCache())
+        enqueue(categories)
+        catalog().categories()
+        assertTrue(catalog().hasCache())
+        now += DAY_MS + 1
+        assertFalse(catalog().hasCache())
     }
 }

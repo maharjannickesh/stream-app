@@ -1,6 +1,7 @@
 package com.nickesh.streamapp.data
 
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.logging.Logger
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -52,8 +53,10 @@ class LiveRepository(
     private val searchLock = Mutex()
     private val searchIndexes = mutableMapOf<Any, List<Channel>>()
 
-    suspend fun regions(): List<Region> =
-        categories().groupBy { it.region() }
+    suspend fun regions(): List<Region> = regionsOf(categories())
+
+    private fun regionsOf(categories: List<LiveCategory>): List<Region> =
+        categories.groupBy { it.region() }
             .map { (code, found) -> Region(code, RegionNames.of(code), found.size, null) }
             .sortedWith(
                 compareBy<Region> {
@@ -66,12 +69,45 @@ class LiveRepository(
     suspend fun contentSections(): List<ContentSection> {
         // Read once, here and below: the choice can change while a load is under way.
         val chosen = selected()
-        val categories = categories()
+        return sectionsOf(categories(), chosen, catalog::channels)
+    }
+
+    /**
+     * [contentSections] and [regions] as the provider has them now, whatever the cache's age. Only
+     * the categories the sections sample are asked for. One that fails keeps its cached channels;
+     * throws if the categories fail, or if no channels could be fetched at all.
+     */
+    suspend fun refreshLanding(): Pair<List<ContentSection>, List<Region>> {
+        val chosen = selected()
+        val categories = catalog.refreshCategories().withoutSeparators()
+        if (categories.isEmpty()) throw IOException("Live categories failed to load")
+        val fetched = AtomicInteger()
+        val failed = AtomicInteger()
+        val sections = sectionsOf(categories, chosen) { id ->
+            val fresh = attempt { catalog.refreshChannels(id) }
+            if (fresh == null) failed.incrementAndGet() else fetched.incrementAndGet()
+            fresh ?: catalog.channels(id)
+        }
+        if (failed.get() > 0 && fetched.get() == 0) throw IOException("Live channels failed to load")
+        return sections to regionsOf(categories)
+    }
+
+    /** Whether the landing can be had without asking the provider for its categories. */
+    suspend fun hasCache(): Boolean = catalog.hasCache()
+
+    private suspend fun sectionsOf(
+        categories: List<LiveCategory>,
+        chosen: List<String>,
+        channelsOf: suspend (String) -> List<Channel>,
+    ): List<ContentSection> {
         val regionIds = categories.regionIds()
         val buckets = categories.inRegions(chosen).groupBy { it.contentType() }
         return coroutineScope {
             CONTENT_ORDER.map { type ->
-                async { ContentSection(type, sample(buckets[type].orEmpty(), regionIds, chosen)) }
+                async {
+                    val found = sample(buckets[type].orEmpty(), regionIds, chosen, channelsOf)
+                    ContentSection(type, found)
+                }
             }.awaitAll()
         }.filter { it.channels.isNotEmpty() }
     }
@@ -194,8 +230,10 @@ class LiveRepository(
         }
     }
 
-    private suspend fun categories(): List<LiveCategory> =
-        catalog.categories().filterNot { LiveNaming.isSeparator(it.rawName) }
+    private suspend fun categories(): List<LiveCategory> = catalog.categories().withoutSeparators()
+
+    private fun List<LiveCategory>.withoutSeparators(): List<LiveCategory> =
+        filterNot { LiveNaming.isSeparator(it.rawName) }
 
     private fun selected(): List<String> = regions.invoke().ifEmpty { DEFAULT_LIVE_REGIONS }
 
@@ -229,6 +267,7 @@ class LiveRepository(
         categories: List<LiveCategory>,
         regionIds: Map<String, String>,
         chosen: List<String>,
+        channelsOf: suspend (String) -> List<Channel>,
     ): List<Channel> {
         val byRegion = categories.groupBy { it.region() }
         val queues = chosen.distinct().mapNotNull { byRegion[it] }
@@ -237,7 +276,7 @@ class LiveRepository(
         val found = LinkedHashMap<Int, Channel>()
         for (category in turns) {
             if (found.size >= SECTION_LIMIT) break
-            val channels = attempt { catalog.channels(category.id).shown(regionIds) } ?: continue
+            val channels = attempt { channelsOf(category.id).shown(regionIds) } ?: continue
             channels.filterNot { it.streamId in found }
                 .take(minOf(SECTION_PER_CATEGORY, SECTION_LIMIT - found.size))
                 .forEach { found[it.streamId] = it }

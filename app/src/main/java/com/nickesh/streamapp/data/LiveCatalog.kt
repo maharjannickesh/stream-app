@@ -38,13 +38,28 @@ class LiveCatalog(
         cached(CATEGORIES_FILE, LiveCategory.serializer()) { client.liveCategories() }
 
     /** As the provider lists them: separator rows included and region blank. */
-    suspend fun channels(categoryId: String): List<Channel> {
-        // The id is the provider's, so it must not be able to name a path.
-        val name = CHANNELS_PREFIX + categoryId.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".json"
-        return cached(name, Channel.serializer()) {
-            client.liveStreams(categoryId).map(::withoutSecrets)
-        }
+    suspend fun channels(categoryId: String): List<Channel> =
+        cached(channelsFile(categoryId), Channel.serializer()) { fetchChannels(categoryId) }
+
+    /** [categories], fetched whatever the cache's age. A failure is thrown and changes nothing. */
+    suspend fun refreshCategories(): List<LiveCategory> =
+        refreshed(CATEGORIES_FILE, LiveCategory.serializer()) { client.liveCategories() }
+
+    /** [channels], fetched whatever the cache's age. A failure is thrown and changes nothing. */
+    suspend fun refreshChannels(categoryId: String): List<Channel> =
+        refreshed(channelsFile(categoryId), Channel.serializer()) { fetchChannels(categoryId) }
+
+    /** Whether the categories can be had without asking the provider. */
+    suspend fun hasCache(): Boolean = withContext(Dispatchers.IO) {
+        read(File(cacheDir, CATEGORIES_FILE), Cached.serializer(LiveCategory.serializer())) != null
     }
+
+    // The id is the provider's, so it must not be able to name a path.
+    private fun channelsFile(categoryId: String): String =
+        CHANNELS_PREFIX + categoryId.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".json"
+
+    private suspend fun fetchChannels(categoryId: String): List<Channel> =
+        client.liveStreams(categoryId).map(::withoutSecrets)
 
     /** A logo is usually on a third-party host, but one that is not must not be written down. */
     private fun withoutSecrets(channel: Channel): Channel =
@@ -55,12 +70,30 @@ class LiveCatalog(
         name: String,
         item: KSerializer<T>,
         fetch: suspend () -> List<T>,
-    ): List<T> = locks.getOrPut(name) { Mutex() }.withLock {
-        withContext(Dispatchers.IO) {
-            val file = File(cacheDir, name)
-            val serializer = Cached.serializer(item)
-            read(file, serializer) ?: fetch().also { write(file, serializer, it) }
+    ): List<T> = locked(name, item) { file, serializer ->
+        read(file, serializer) ?: fetch().also { write(file, serializer, it) }
+    }
+
+    /** An empty answer does not replace a cached list: what is cached is given instead. */
+    private suspend fun <T> refreshed(
+        name: String,
+        item: KSerializer<T>,
+        fetch: suspend () -> List<T>,
+    ): List<T> = locked(name, item) { file, serializer ->
+        val fresh = fetch()
+        if (fresh.isEmpty()) {
+            read(file, serializer) ?: fresh
+        } else {
+            fresh.also { write(file, serializer, it) }
         }
+    }
+
+    private suspend fun <T> locked(
+        name: String,
+        item: KSerializer<T>,
+        block: suspend (File, KSerializer<Cached<T>>) -> List<T>,
+    ): List<T> = locks.getOrPut(name) { Mutex() }.withLock {
+        withContext(Dispatchers.IO) { block(File(cacheDir, name), Cached.serializer(item)) }
     }
 
     /** Null when there is no cache, it cannot be read, or it has expired. */

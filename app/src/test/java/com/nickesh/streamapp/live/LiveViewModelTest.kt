@@ -1,15 +1,20 @@
 package com.nickesh.streamapp.live
 
+import androidx.lifecycle.ViewModelStore
 import com.nickesh.streamapp.data.Channel
 import com.nickesh.streamapp.data.ContentSection
 import com.nickesh.streamapp.data.NowPlaying
 import com.nickesh.streamapp.data.Region
 import com.nickesh.streamapp.data.SavedChannel
+import com.nickesh.streamapp.services.RefreshOutcome
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -342,5 +347,168 @@ class LiveViewModelTest {
         assertTrue(vm.heroFavorite.value)
         vm.onFocus(null)
         assertFalse(vm.heroFavorite.value)
+    }
+
+    private val added = Channel(9, "PPV 1", null, null, "7", "UK", false)
+
+    private fun homeOf(vararg channels: Channel) = home.copy(
+        sections = listOf(ContentSection("Sports", channels.toList())),
+    )
+
+    private var refreshes = 0
+
+    private fun refreshing(
+        cached: Boolean = false,
+        load: suspend () -> LiveHome = { home },
+        refresh: suspend () -> LiveHome = { home },
+    ) = LiveViewModel(
+        load = load,
+        refreshHome = { refreshes++; refresh() },
+        isCached = { cached },
+        io = dispatcher,
+    )
+
+    private fun TestScope.outcomes(vm: LiveViewModel): List<RefreshOutcome> {
+        val seen = mutableListOf<RefreshOutcome>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.refreshResult.collect { seen += it }
+        }
+        return seen
+    }
+
+    private fun ready(vm: LiveViewModel) = (vm.state.value as LiveLoad.Ready).home
+
+    @Test
+    fun aCachedLandingShowsAtOnceAndIsThenRevalidated() = runTest(dispatcher) {
+        val gate = CompletableDeferred<LiveHome>()
+        val vm = refreshing(cached = true, refresh = { gate.await() })
+        val seen = outcomes(vm)
+        runCurrent()
+        assertEquals(LiveLoad.Ready(home), vm.state.value)
+        assertEquals(1, refreshes)
+        // Nobody asked, so nothing spins and nothing is reported.
+        assertFalse(vm.refreshing.value)
+
+        gate.complete(homeOf(channel, added))
+        runCurrent()
+        assertEquals(homeOf(channel, added), ready(vm))
+        assertTrue(seen.isEmpty())
+    }
+
+    @Test
+    fun aColdLoadIsNotFetchedTwiceButTheNextOpenRevalidates() = runTest(dispatcher) {
+        val vm = refreshing()
+        // The screen opens while the first load is still under way.
+        vm.revalidate()
+        runCurrent()
+        assertEquals(0, refreshes)
+
+        vm.revalidate()
+        runCurrent()
+        assertEquals(1, refreshes)
+    }
+
+    @Test
+    fun aRefreshWithAnotherSetOfChannelsIsUpdated() = runTest(dispatcher) {
+        val vm = refreshing(refresh = { homeOf(channel, added) })
+        val seen = outcomes(vm)
+        runCurrent()
+        vm.refresh()
+        assertTrue(vm.refreshing.value)
+        runCurrent()
+        assertEquals(listOf(RefreshOutcome.UPDATED), seen)
+        assertEquals(homeOf(channel, added), ready(vm))
+        assertFalse(vm.refreshing.value)
+    }
+
+    @Test
+    fun aRefreshWithTheSameChannelsIsNoChanges() = runTest(dispatcher) {
+        val renamed = homeOf(channel.copy(name = "Sky Sports HD"))
+        val vm = refreshing(refresh = { renamed })
+        val seen = outcomes(vm)
+        runCurrent()
+        vm.refresh()
+        runCurrent()
+        assertEquals(listOf(RefreshOutcome.NO_CHANGES), seen)
+        // The new name still shows.
+        assertEquals(renamed, ready(vm))
+    }
+
+    @Test
+    fun aFailedRefreshKeepsWhatIsOnScreen() = runTest(dispatcher) {
+        val vm = refreshing(refresh = { error("http://provider.example/secret") })
+        val seen = outcomes(vm)
+        runCurrent()
+        vm.refresh()
+        runCurrent()
+        assertEquals(listOf(RefreshOutcome.FAILED), seen)
+        assertEquals(LiveLoad.Ready(home), vm.state.value)
+        assertFalse(vm.refreshing.value)
+    }
+
+    @Test
+    fun anEmptyOrPartialRefreshDoesNotReplaceTheLanding() = runTest(dispatcher) {
+        val news = ContentSection("News", listOf(added))
+        val whole = home.copy(sections = home.sections + news)
+        var next = LiveHome(emptyList(), emptyList())
+        val vm = refreshing(load = { whole }, refresh = { next })
+        val seen = outcomes(vm)
+        runCurrent()
+
+        for (partial in listOf(next, home, whole.copy(countries = emptyList()))) {
+            next = partial
+            vm.refresh()
+            runCurrent()
+            assertEquals(LiveLoad.Ready(whole), vm.state.value)
+        }
+        assertEquals(List(3) { RefreshOutcome.FAILED }, seen)
+    }
+
+    @Test
+    fun aRefreshRecoversAFailedLanding() = runTest(dispatcher) {
+        val vm = refreshing(load = { error("offline") })
+        val seen = outcomes(vm)
+        runCurrent()
+        vm.refresh()
+        runCurrent()
+        assertEquals(LiveLoad.Ready(home), vm.state.value)
+        assertEquals(listOf(RefreshOutcome.UPDATED), seen)
+    }
+
+    @Test
+    fun askingWhileARevalidationRunsSharesItAndReports() = runTest(dispatcher) {
+        val gate = CompletableDeferred<LiveHome>()
+        val vm = refreshing(cached = true, refresh = { gate.await() })
+        val seen = outcomes(vm)
+        runCurrent()
+        vm.refresh()
+        vm.refresh()
+        assertTrue(vm.refreshing.value)
+        gate.complete(home)
+        runCurrent()
+        assertEquals(1, refreshes)
+        assertEquals(listOf(RefreshOutcome.NO_CHANGES), seen)
+        assertFalse(vm.refreshing.value)
+    }
+
+    @Test
+    fun aRefreshThatOutlivesTheViewModelChangesNothing() = runTest(dispatcher) {
+        val late = CompletableDeferred<Unit>()
+        val vm = refreshing(refresh = {
+            // Deaf to cancellation, so the result does arrive.
+            withContext(NonCancellable) { late.await() }
+            homeOf(added)
+        })
+        val store = ViewModelStore()
+        store.put("live", vm)
+        val seen = outcomes(vm)
+        runCurrent()
+        vm.refresh()
+        runCurrent()
+        store.clear()
+        late.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(LiveLoad.Ready(home), vm.state.value)
+        assertTrue(seen.isEmpty())
     }
 }

@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -47,6 +46,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -60,12 +63,24 @@ import com.nickesh.streamapp.data.Channel
 import com.nickesh.streamapp.home.MenuItem
 import com.nickesh.streamapp.home.NavHeight
 import com.nickesh.streamapp.home.TopMenu
+import com.nickesh.streamapp.services.CollapsedSize
+import com.nickesh.streamapp.services.REFRESH_TOAST_MS
+import com.nickesh.streamapp.services.RefreshButton
+import com.nickesh.streamapp.services.RefreshToast
+import com.nickesh.streamapp.services.RefreshToastView
 import com.nickesh.streamapp.services.SearchBar
+import com.nickesh.streamapp.services.SearchCluster
+import com.nickesh.streamapp.services.SwapFocus
+import com.nickesh.streamapp.services.refreshToast
+import com.nickesh.streamapp.services.swapFocus
+import com.nickesh.streamapp.ui.LoadingIndicator
 import com.nickesh.streamapp.ui.PillButton
 import com.nickesh.streamapp.ui.onDpad
 import com.nickesh.streamapp.ui.theme.Tokens
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 // As on the Movies and Series pages: where a focused rail lands, and where the magnifier hangs.
@@ -105,6 +120,10 @@ fun LiveScreen(
 ) {
     val load by vm.state.collectAsStateWithLifecycle()
     val searchState by searchVm.state.collectAsStateWithLifecycle()
+    val refreshing by vm.refreshing.collectAsStateWithLifecycle()
+    var toast by remember { mutableStateOf<RefreshToast?>(null) }
+    // Set once a key is pressed here, after which content arriving must not move focus.
+    val userMoved = remember { booleanArrayOf(false) }
     // Saved, so coming back from the player restores focus.
     var row by rememberSaveable { mutableStateOf(ON_NAV) }
     var searchActive by rememberSaveable { mutableStateOf(false) }
@@ -115,6 +134,7 @@ fun LiveScreen(
     var returningFromSearch by remember { mutableStateOf(false) }
     val menuFocus = remember { FocusRequester() }
     val searchFocus = remember { FocusRequester() }
+    val refreshFocus = remember { FocusRequester() }
     val fieldFocus = remember { FocusRequester() }
     val retryFocus = remember { FocusRequester() }
     val chipFocus = remember { FocusRequester() }
@@ -128,6 +148,15 @@ fun LiveScreen(
 
     val keyboard = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(vm) {
+        // A newer outcome takes the toast over and gets its full time.
+        vm.refreshResult.collectLatest {
+            toast = refreshToast(it)
+            delay(REFRESH_TOAST_MS)
+            toast = null
+        }
+    }
 
     // Back closes search first, before the section's Back (which goes Home).
     BackHandler(enabled = searchActive) {
@@ -170,7 +199,12 @@ fun LiveScreen(
         Modifier
             .fillMaxSize()
             .background(Tokens.Background)
-            .onGloballyPositioned { rootWidthPx = it.size.width },
+            .onGloballyPositioned { rootWidthPx = it.size.width }
+            // Only watches; every key goes on to where it was headed.
+            .onPreviewKeyEvent {
+                if (it.type == KeyEventType.KeyDown) userMoved[0] = true
+                false
+            },
     ) {
         if (showBrowse) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - searchProgress }) {
@@ -183,7 +217,7 @@ fun LiveScreen(
                             menuFocus.requestFocus()
                         }
                         SideEffect { enterContent[0] = {} }
-                        CircularProgressIndicator(Modifier.align(Alignment.Center), color = Tokens.Text)
+                        LoadingIndicator(Modifier.fillMaxSize(), reduceMotion = vm.motionReduced)
                     }
                     LiveLoad.Failed -> {
                         LaunchedEffect(Unit) {
@@ -209,6 +243,7 @@ fun LiveScreen(
                         current.home,
                         savedRow = row,
                         suppressFocus = browseFocusSuppressed,
+                        userMoved = { userMoved[0] },
                         listState = listState,
                         menuFocus = menuFocus,
                         // Focus has reached the browse view, so a later restore is wanted again.
@@ -242,10 +277,12 @@ fun LiveScreen(
             }
         }
 
-        // The magnifier that grows into the bar. Collapsed it sits under the active pill; as it
-        // expands it slides back to the screen centre.
-        Box(
-            Modifier
+        // The magnifier that grows into the bar, with refresh beside it. Collapsed the pair sits under
+        // the active pill; as search expands into the bar it slides back to the screen centre.
+        SearchCluster(
+            searchActive = searchActive,
+            searchProgress = searchProgress,
+            modifier = Modifier
                 .align(Alignment.TopCenter)
                 .offset {
                     val center = pillCenterPx
@@ -257,6 +294,26 @@ fun LiveScreen(
                     IntOffset(shift.roundToInt(), 0)
                 }
                 .padding(top = SearchBarTop),
+            refresh = { modifier ->
+                RefreshButton(
+                    size = CollapsedSize,
+                    refreshing = refreshing,
+                    reduceMotion = vm.motionReduced,
+                    focusRequester = refreshFocus,
+                    onDpad = { key ->
+                        when (key) {
+                            Key.DirectionUp -> true.also { menuFocus.requestFocus() }
+                            Key.DirectionDown ->
+                                true.also { if (load != LiveLoad.Loading) enterContent[0]() }
+                            Key.DirectionLeft -> true.also { searchFocus.requestFocus() }
+                            Key.DirectionRight -> true
+                            else -> false
+                        }
+                    },
+                    onClick = vm::refresh,
+                    modifier = modifier,
+                )
+            },
         ) {
             SearchBar(
                 searchActive = searchActive,
@@ -276,6 +333,7 @@ fun LiveScreen(
                 onDown = { chipFocus.requestFocus() },
                 onMagnifierDown = { enterContent[0]() },
                 placeholder = "Search channels",
+                onMagnifierRight = { refreshFocus.requestFocus() },
             )
         }
 
@@ -290,6 +348,10 @@ fun LiveScreen(
             onDown = { if (searchActive) fieldFocus.requestFocus() else searchFocus.requestFocus() },
             onActivePillCenter = { pillCenterPx = it },
         )
+
+        toast?.let {
+            RefreshToastView(it, Modifier.align(Alignment.BottomCenter).padding(bottom = Tokens.SafeV))
+        }
     }
 }
 
@@ -301,6 +363,7 @@ private fun Content(
     home: LiveHome,
     savedRow: String,
     suppressFocus: Boolean,
+    userMoved: () -> Boolean,
     listState: LazyListState,
     menuFocus: FocusRequester,
     onRow: (String) -> Unit,
@@ -338,6 +401,18 @@ private fun Content(
     // The hero has nothing to focus until a channel has been shown in it.
     fun heroEmpty() = vm.focused.value == null
 
+    suspend fun scrollTo(row: String, animate: Boolean) {
+        val at = currentRows.indexOf(row)
+        // The first rail fits under the hero, so the list stays at the top and the two show together.
+        val item = if (at <= 1) 0 else at
+        val offset = if (at <= 1) 0 else -railInset
+        if (animate) {
+            listState.animateScrollToItem(item, offset)
+        } else {
+            listState.scrollToItem(item, offset)
+        }
+    }
+
     // Brings a row into place and only then focuses it, as it may not have been composed.
     fun goTo(wanted: String) {
         // A row that has gone since it was saved counts as the top.
@@ -347,16 +422,8 @@ private fun Content(
         if (move?.isActive == true && target == row) return
         target = row
         move?.cancel()
-        val at = currentRows.indexOf(row)
-        // The first rail fits under the hero, so the list stays at the top and the two show together.
-        val item = if (at <= 1) 0 else at
-        val offset = if (at <= 1) 0 else -railInset
         move = scope.launch {
-            if (vm.motionReduced) {
-                listState.scrollToItem(item, offset)
-            } else {
-                listState.animateScrollToItem(item, offset)
-            }
+            scrollTo(row, animate = !vm.motionReduced)
             withFrameNanos {}
             focusOf(row).requestFocus()
         }
@@ -375,12 +442,36 @@ private fun Content(
     }
 
     SideEffect { onEnter { goTo(HERO_ROW) } }
-    LaunchedEffect(home) {
+    // Focus is placed once, as the content first shows: not on a refresh.
+    LaunchedEffect(Unit) {
         // Search owns focus while it is open, and during the collapse.
         if (suppressFocus) return@LaunchedEffect
         val saved = savedRow
         withFrameNanos {}
+        // Whoever has pressed a key while the page loaded stays where they went.
+        if (userMoved()) return@LaunchedEffect
         if (saved == ON_NAV) menuFocus.requestFocus() else goTo(saved)
+    }
+
+    val rowsFocused = remember { booleanArrayOf(false) }
+    // Read as the new content composes, before a removed card can take focus with it.
+    val hadFocus = remember(home) { rowsFocused[0] }
+    // The rows as they were last drawn, which the saved rails may have changed since the last swap.
+    val drawnRows = remember { arrayOf(rows) }
+    val rowsBefore = remember(home) { drawnRows[0] }
+    SideEffect { drawnRows[0] = rows }
+    LaunchedEffect(home) {
+        val was = rowsBefore.indexOf(savedRow)
+        if (suppressFocus || !hadFocus) return@LaunchedEffect
+        withFrameNanos {}
+        // A move under way places both the scroll and focus itself.
+        if (move?.isActive == true) return@LaunchedEffect
+        val moved = was >= 0 && was != rows.indexOf(savedRow)
+        when (swapFocus(hadFocus, rowsFocused[0], moved)) {
+            SwapFocus.REFOCUS -> goTo(savedRow)
+            SwapFocus.SCROLL -> scrollTo(savedRow, animate = false)
+            SwapFocus.KEEP -> Unit
+        }
     }
 
     // A rail of saved channels: all of them, as there is no See all.
@@ -410,7 +501,7 @@ private fun Content(
         label = "navMask",
     )
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().onFocusChanged { rowsFocused[0] = it.hasFocus }) {
         // Scrolling is all done by goTo, a row at a time.
         CompositionLocalProvider(LocalBringIntoViewSpec provides NoAutoScroll) {
             LazyColumn(

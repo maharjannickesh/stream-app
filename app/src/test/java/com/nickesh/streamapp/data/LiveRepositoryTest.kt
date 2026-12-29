@@ -436,4 +436,51 @@ class LiveRepositoryTest {
 
         assertEquals(emptyList<Channel>() to false, repo.sectionPager("Music", 10)(1))
     }
+
+    private fun landingIds(landing: Pair<List<ContentSection>, List<Region>>) =
+        landing.first.flatMap { it.channels }.ids()
+
+    @Test
+    fun aRefreshedLandingHasAChannelAddedSinceTheCacheWasWritten() = runTest {
+        category("5", "UK| SPORTS", 300 to "UK SPORT")
+        repo.contentSections()
+        streams["5"] = listOf(300 to "UK SPORT", 301 to "UK PPV")
+        requests.clear()
+
+        assertEquals(listOf(300), repo.contentSections().flatMap { it.channels }.ids())
+        val landing = repo.refreshLanding()
+
+        assertEquals(listOf(300, 301), landingIds(landing))
+        assertEquals(listOf("UK"), landing.second.map { it.code })
+        // The categories are asked for once, and only the landing's channels with them.
+        assertEquals(listOf("categories", "5"), requests.toList())
+    }
+
+    @Test
+    fun aCategoryThatFailsToRefreshKeepsItsCachedChannels() = runTest {
+        category("5", "UK| SPORTS", 300 to "UK SPORT")
+        category("6", "UK| NEWS", 400 to "UK NEWS")
+        repo.contentSections()
+        failing += "5"
+
+        assertEquals(listOf(300, 400), landingIds(repo.refreshLanding()))
+    }
+
+    @Test
+    fun aRefreshInWhichNoChannelsLoadThrows() = runTest {
+        category("5", "UK| SPORTS", 300 to "UK SPORT")
+        repo.contentSections()
+        failing += "5"
+
+        assertThrows(IOException::class.java) { runBlocking { repo.refreshLanding() } }
+    }
+
+    @Test
+    fun aRefreshWithoutCategoriesThrows() = runTest {
+        category("5", "UK| SPORTS", 300 to "UK SPORT")
+        repo.contentSections()
+        failing += "categories"
+
+        assertThrows(IOException::class.java) { runBlocking { repo.refreshLanding() } }
+    }
 }

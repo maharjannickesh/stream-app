@@ -290,8 +290,12 @@ class MainActivity : ComponentActivity() {
                 }
                 Screen.Live -> {
                     val vm = liveViewModel()
-                    // It may be one kept from before the regions were last changed.
-                    LaunchedEffect(vm) { vm.refreshShelves() }
+                    LaunchedEffect(vm) {
+                        // It may be one kept from before the regions were last changed.
+                        vm.refreshShelves()
+                        // And channels may have been added since it loaded.
+                        vm.revalidate()
+                    }
                     LiveScreen(
                         vm = vm,
                         searchVm = liveSearchViewModel(),
@@ -400,6 +404,11 @@ class MainActivity : ComponentActivity() {
             val resolver = applicationContext.contentResolver
             LiveViewModel(
                 load = { LiveHome(repo.contentSections(), repo.regions()) },
+                refreshHome = {
+                    val (sections, countries) = repo.refreshLanding()
+                    LiveHome(sections, countries)
+                },
+                isCached = repo::hasCache,
                 reduceMotion = {
                     Settings.Global.getFloat(
                         resolver,

@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -31,9 +32,36 @@ import com.nickesh.streamapp.ui.PillButton
 import com.nickesh.streamapp.ui.glass
 import com.nickesh.streamapp.ui.theme.Tokens
 
+/** What the hero is drawn over. */
+internal sealed interface HeroFloor {
+    data class Image(val url: String) : HeroFloor
+    data object Gradient : HeroFloor
+}
+
+/** The programme's artwork if there is any for the channel shown, and otherwise the gradient. */
+internal fun heroFloor(channel: Channel?, backdropUrl: String?): HeroFloor =
+    if (channel != null && !backdropUrl.isNullOrBlank()) {
+        HeroFloor.Image(backdropUrl)
+    } else {
+        HeroFloor.Gradient
+    }
+
+// Faint enough that the text over it stays crisp.
+private const val FLOOR_ALPHA = 0.38f
+
+// From the top-right corner to the bottom-left one.
+private val GradientFloor = Brush.linearGradient(
+    colors = listOf(
+        Tokens.Teal.copy(alpha = FLOOR_ALPHA),
+        Tokens.Blue.copy(alpha = FLOOR_ALPHA),
+    ),
+    start = Offset(Float.POSITIVE_INFINITY, 0f),
+    end = Offset(0f, Float.POSITIVE_INFINITY),
+)
+
 /**
  * The top two thirds: the channel last focused. With a [backdropUrl] for its programme the art fills
- * the space; without, the channel is led by its logo. [watchModifier] carries the focus requester and
+ * the space; without, the channel is led by its logo over a teal to blue gradient. [watchModifier] carries the focus requester and
  * key handler of "Watch Live", [favoriteModifier] the key handler of "Favorite" beside it.
  */
 @Composable
@@ -52,11 +80,14 @@ fun LiveHero(
         modifier
             .fillMaxWidth()
             .height(SlideshowHeight)
-            .background(Brush.horizontalGradient(0f to Tokens.Background, 1f to Tokens.Surface)),
+            .background(Tokens.Background),
     ) {
-        val matched = channel != null && backdropUrl != null
-        if (matched) {
-            Artwork(backdropUrl, Modifier.fillMaxSize())
+        val floor = heroFloor(channel, backdropUrl)
+        val matched = floor is HeroFloor.Image
+        if (floor !is HeroFloor.Image) {
+            Box(Modifier.fillMaxSize().background(GradientFloor))
+        } else {
+            Artwork(floor.url, Modifier.fillMaxSize())
             // As on the slideshow: dark behind the text.
             Box(
                 Modifier.fillMaxSize().background(

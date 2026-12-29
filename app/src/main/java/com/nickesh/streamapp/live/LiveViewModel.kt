@@ -7,15 +7,20 @@ import com.nickesh.streamapp.data.ContentSection
 import com.nickesh.streamapp.data.NowPlaying
 import com.nickesh.streamapp.data.Region
 import com.nickesh.streamapp.data.SavedChannel
+import com.nickesh.streamapp.services.RefreshOutcome
 import java.util.logging.Logger
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -35,9 +40,10 @@ sealed interface LiveLoad {
 }
 
 /**
- * The Live TV landing: what [load] found, which channel the hero is showing, and what is on it. The
- * guide and artwork are asked for the focused channel only. Favorites and recents block on disk, so
- * they are only touched on [io].
+ * The Live TV landing: what [load] found, which channel the hero is showing, and what is on it. A
+ * landing shown from the cache is brought up to date behind it with [refreshHome]. The guide and
+ * artwork are asked for the focused channel only. Favorites and recents block on disk, so they are
+ * only touched on [io].
  */
 class LiveViewModel(
     private val load: suspend () -> LiveHome,
@@ -51,6 +57,10 @@ class LiveViewModel(
     private val recordRecent: suspend (SavedChannel) -> Unit = {},
     private val isSecretUrl: (String) -> Boolean = { false },
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    /** The landing as the provider has it now. */
+    private val refreshHome: suspend () -> LiveHome = load,
+    /** Whether [load] can answer from the cache. */
+    private val isCached: suspend () -> Boolean = { false },
 ) : ViewModel() {
     private val _state = MutableStateFlow<LiveLoad>(LiveLoad.Loading)
     val state: StateFlow<LiveLoad> = _state.asStateFlow()
@@ -73,6 +83,20 @@ class LiveViewModel(
     /** Whether the focused channel is a favorite, as the store has it. */
     private val _heroFavorite = MutableStateFlow(false)
     val heroFavorite: StateFlow<Boolean> = _heroFavorite.asStateFlow()
+
+    // No replay: an outcome nobody is there to see is dropped.
+    private val _refreshResult = MutableSharedFlow<RefreshOutcome>(extraBufferCapacity = 1)
+    /** One outcome for each refresh the user asked for. */
+    val refreshResult: SharedFlow<RefreshOutcome> = _refreshResult.asSharedFlow()
+
+    private val _refreshing = MutableStateFlow(false)
+    /** True while a refresh the user asked for has yet to report. */
+    val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
+
+    private var loadJob: Job? = null
+    private var refreshJob: Job? = null
+    /** Whether the refresh under way was asked for, and so has to say how it went. */
+    private var reportRefresh = false
 
     private var enrichment: Job? = null
     private var favoriteCheck: Job? = null
@@ -117,8 +141,23 @@ class LiveViewModel(
     /** Reads the stores again: a view model for other regions may have written them since. */
     fun refreshShelves() = updateShelves {}
 
+    /** Fetches the landing afresh, leaving what is on screen up meanwhile. */
+    fun refresh() {
+        reportRefresh = true
+        _refreshing.value = true
+        startRefresh()
+    }
+
+    /**
+     * For each time the page is opened: looks quietly for channels added since it was last loaded.
+     * A load still under way sees to that itself.
+     */
+    fun revalidate() {
+        if (loadJob?.isActive != true && _state.value is LiveLoad.Ready) startRefresh()
+    }
+
     fun retry() {
-        if (_state.value == LiveLoad.Loading) return
+        if (_state.value == LiveLoad.Loading || refreshJob?.isActive == true) return
         _state.value = LiveLoad.Loading
         onFocus(null)
         fetch()
@@ -181,22 +220,69 @@ class LiveViewModel(
     }
 
     private fun fetch() {
-        viewModelScope.launch {
-            val home = try {
-                load()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // The class only: provider messages and URLs can carry the password.
-                Logger.getLogger(LiveViewModel::class.java.name)
-                    .warning("Load failed: ${e::class.simpleName}")
-                null
-            }
-            _state.value = if (home == null || (home.sections.isEmpty() && home.countries.isEmpty())) {
-                LiveLoad.Failed
+        loadJob = viewModelScope.launch {
+            val cached = attempt("Cache check") { withContext(io) { isCached() } } == true
+            val home = attempt("Load") { load() }
+            if (home == null || home.isEmpty()) {
+                _state.value = LiveLoad.Failed
             } else {
-                LiveLoad.Ready(home)
+                _state.value = LiveLoad.Ready(home)
+                // A landing that was just fetched needs no second look.
+                if (cached) startRefresh()
             }
         }
     }
+
+    /** One at a time: asking again while one runs shares its outcome. */
+    private fun startRefresh() {
+        if (refreshJob?.isActive == true) return
+        refreshJob = viewModelScope.launch {
+            // A first load still under way finishes first, so it cannot overwrite the fresher page.
+            loadJob?.join()
+            val outcome = runRefresh()
+            if (reportRefresh) {
+                reportRefresh = false
+                _refreshing.value = false
+                _refreshResult.emit(outcome)
+            }
+        }
+    }
+
+    private suspend fun runRefresh(): RefreshOutcome {
+        val fresh = attempt("Refresh") { refreshHome() } ?: return RefreshOutcome.FAILED
+        // Left the screen while a call that cannot be interrupted was finishing.
+        currentCoroutineContext().ensureActive()
+        val old = (_state.value as? LiveLoad.Ready)?.home
+        if (fresh.isEmpty() || (old != null && fresh.isMissingPartOf(old))) {
+            return RefreshOutcome.FAILED
+        }
+        val unchanged = old != null && old.channelIds() == fresh.channelIds()
+        _state.value = LiveLoad.Ready(fresh)
+        return if (unchanged) RefreshOutcome.NO_CHANGES else RefreshOutcome.UPDATED
+    }
+
+    private fun LiveHome.isEmpty() = sections.isEmpty() && countries.isEmpty()
+
+    /** A category that could not be loaded is left out, so a section gone missing marks a partial. */
+    private fun LiveHome.isMissingPartOf(old: LiveHome): Boolean {
+        val types = sections.mapTo(mutableSetOf()) { it.type }
+        return (countries.isEmpty() && old.countries.isNotEmpty()) ||
+            old.sections.any { it.type !in types }
+    }
+
+    private fun LiveHome.channelIds(): Set<Int> =
+        sections.flatMapTo(mutableSetOf()) { section -> section.channels.map { it.streamId } }
+
+    /** Null if [block] failed. Cancellation is not a failure and passes through. */
+    private inline fun <T> attempt(what: String, block: () -> T): T? =
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The class only: provider messages and URLs can carry the password.
+            Logger.getLogger(LiveViewModel::class.java.name)
+                .warning("$what failed: ${e::class.simpleName}")
+            null
+        }
 }
