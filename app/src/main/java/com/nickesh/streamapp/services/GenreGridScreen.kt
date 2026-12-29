@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -188,7 +189,14 @@ private fun Header(
                 .padding(horizontal = 20.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Text("‹", color = Tokens.Text, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "‹",
+                // Outfit draws this glyph low in its line box; lift it to the pill's centre.
+                Modifier.offset(y = (-4).dp),
+                color = Tokens.Text,
+                fontSize = 30.sp,
+                fontWeight = FontWeight.Bold,
+            )
         }
         Text(name, color = Tokens.Text, fontSize = 32.sp, fontWeight = FontWeight.SemiBold)
     }
