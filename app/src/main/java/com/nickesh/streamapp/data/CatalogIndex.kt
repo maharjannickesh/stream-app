@@ -21,7 +21,10 @@ class CatalogIndex(private val entries: suspend () -> List<ProviderEntry>) {
         cached ?: index(entries()).also { cached = it }
     }
 
-    /** Indexes [entries] and replaces the kept matcher; until then readers get the old one. */
+    /**
+     * Indexes [entries] and replaces the kept matcher; until then readers get the old one.
+     * Callers must not run this concurrently; the one caller, RefreshViewModel, is single-flight.
+     */
     suspend fun rebuild(entries: List<ProviderEntry>) {
         // Built outside the lock: it takes seconds, and readers must not wait on it.
         val fresh = index(entries)
