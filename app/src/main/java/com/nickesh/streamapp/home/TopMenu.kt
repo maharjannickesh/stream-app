@@ -48,7 +48,7 @@ val NavHeight = 132.dp
 
 private val ScrimHeight = 170.dp
 
-private val SearchableSections = setOf(MenuItem.MOVIES, MenuItem.SERIES, MenuItem.LIVE_TV)
+private val SearchableSections = setOf(MenuItem.MOVIES, MenuItem.SERIES)
 
 private fun icon(path: String): ImageVector =
     ImageVector.Builder(
