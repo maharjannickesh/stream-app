@@ -106,8 +106,29 @@ class LiveNamingTest {
         assertEquals("🇬🇧", LiveNaming.flag("UK"))
         assertEquals("🇳🇵", LiveNaming.flag("NEPAL"))
         assertEquals("🇦🇷", LiveNaming.flag("AR"))
-        assertEquals("🌐", LiveNaming.flag("ASIA"))
-        assertEquals("🌐", LiveNaming.flag("ZZ"))
+        assertEquals("🌏", LiveNaming.flag("ASIA"))
+        assertEquals("🌐", LiveNaming.flag("OTHER"))
+    }
+
+    @Test
+    fun flag_isComputedForAnyTwoLetterCode() {
+        assertEquals("🇯🇵", LiveNaming.flag("JP"))
+        assertEquals("🇧🇷", LiveNaming.flag("BR"))
+    }
+
+    @Test
+    fun flag_prefersWhatTheProviderMeans() {
+        assertEquals("🇬🇧", LiveNaming.flag("UK"))
+        assertEquals("🇦🇫", LiveNaming.flag("AG"))
+        assertEquals("🇹🇼", LiveNaming.flag("TN"))
+        assertEquals("🇳🇵", LiveNaming.flag("NEPAL"))
+    }
+
+    @Test
+    fun flag_isAGlobeForWhatIsNotTwoLetters() {
+        assertEquals("🌐", LiveNaming.flag("XYZ"))
+        assertEquals("🌐", LiveNaming.flag("4K"))
+        assertEquals("🌐", LiveNaming.flag(""))
     }
 
     @Test

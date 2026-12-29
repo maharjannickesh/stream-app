@@ -5,6 +5,8 @@ val DEFAULT_LIVE_REGIONS = listOf("US", "UK", "NEPAL")
 
 /** Reads what providers pack into live names, e.g. "UK| SKY CINEMA ᴴᴰ/ᴿᴬᵂ". */
 object LiveNaming {
+    private const val REGIONAL_INDICATOR_A = 0x1F1E6
+
     private val prefixed = Regex("""^\s*([^|:]{1,12}?)\s*[|:]\s*(.*)$""")
 
     // Superscript digits and modifier letters, the symbols used as ornaments, and the invisible
@@ -38,13 +40,6 @@ object LiveNaming {
         "Entertainment" to "entertain|comedy|drama|lifestyle",
     ).map { (type, keywords) -> type to Regex(keywords, RegexOption.IGNORE_CASE) }
 
-    private val flags = mapOf(
-        "US" to "🇺🇸", "UK" to "🇬🇧", "NEPAL" to "🇳🇵", "ES" to "🇪🇸",
-        "DE" to "🇩🇪", "FR" to "🇫🇷", "CA" to "🇨🇦", "NL" to "🇳🇱", "SE" to "🇸🇪",
-        "IT" to "🇮🇹", "TR" to "🇹🇷", "PL" to "🇵🇱", "AL" to "🇦🇱", "DK" to "🇩🇰", "GR" to "🇬🇷",
-        "NO" to "🇳🇴", "PT" to "🇵🇹", "BE" to "🇧🇪", "AR" to "🇦🇷",
-    )
-
     /** Splits a category name into its upper-cased region prefix and the rest. */
     fun region(rawName: String): Pair<String, String> {
         val match = prefixed.find(rawName) ?: return "OTHER" to rawName.trim()
@@ -77,5 +72,12 @@ object LiveNaming {
             (trimmed.startsWith("##") && trimmed.endsWith("##"))
     }
 
-    fun flag(region: String): String = flags[region] ?: "🌐"
+    /** The provider's flag for the code, else the ISO flag of a two-letter code, else a globe. */
+    fun flag(region: String): String = PROVIDER_FLAG_OVERRIDES[region]
+        ?: if (region.length == 2 && region.all { it in 'A'..'Z' }) {
+            region.map { String(Character.toChars(REGIONAL_INDICATOR_A + (it - 'A'))) }
+                .joinToString("")
+        } else {
+            "🌐"
+        }
 }
