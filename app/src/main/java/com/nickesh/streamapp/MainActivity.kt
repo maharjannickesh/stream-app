@@ -83,6 +83,7 @@ import com.nickesh.streamapp.nav.Screen
 import com.nickesh.streamapp.nav.sectionOf
 import com.nickesh.streamapp.player.PlayerScreen
 import com.nickesh.streamapp.player.PlayerSource
+import com.nickesh.streamapp.player.movieSources
 import com.nickesh.streamapp.refresh.Notice
 import com.nickesh.streamapp.refresh.NoticePill
 import com.nickesh.streamapp.refresh.PROACTIVE_THRESHOLD_MS
@@ -340,7 +341,8 @@ class MainActivity : ComponentActivity() {
                 Kind.MOVIE -> title.sources.firstOrNull()
                     ?.let {
                         val resume = movieResume(title.summary, it)
-                        playVod(xtream.movieUrl(it), title.summary.title, resume, emptyList())
+                        val sources = movieSources(title, xtream::movieUrl)
+                        playVod(xtream.movieUrl(it), title.summary.title, resume, sources)
                     }
                     ?: Unit
                 Kind.SERIES -> open(title)

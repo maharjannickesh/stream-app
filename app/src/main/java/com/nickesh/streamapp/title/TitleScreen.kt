@@ -64,6 +64,7 @@ import com.nickesh.streamapp.data.TitleDetails
 import com.nickesh.streamapp.data.episodeResume
 import com.nickesh.streamapp.data.movieResume
 import com.nickesh.streamapp.player.PlayerSource
+import com.nickesh.streamapp.player.movieSources
 import com.nickesh.streamapp.player.sourceLabel
 import com.nickesh.streamapp.ui.Artwork
 import com.nickesh.streamapp.ui.NO_DESCRIPTION
@@ -111,7 +112,7 @@ fun TitleScreen(
             vm.movieUrl(source),
             summary.title,
             movieResume(summary, source),
-            vm.title.sources.map { PlayerSource(sourceLabel(it), vm.movieUrl(it)) },
+            movieSources(vm.title, vm.movieUrl),
         )
     }
     val playEpisode = { episode: ProviderEpisode ->

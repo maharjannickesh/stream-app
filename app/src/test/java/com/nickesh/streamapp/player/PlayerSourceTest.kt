@@ -1,7 +1,9 @@
 package com.nickesh.streamapp.player
 
 import com.nickesh.streamapp.data.Kind
+import com.nickesh.streamapp.data.PlayableTitle
 import com.nickesh.streamapp.data.ProviderEntry
+import com.nickesh.streamapp.data.TitleSummary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
@@ -25,6 +27,18 @@ class PlayerSourceTest {
     fun labelFallsBackToTheRawName() {
         assertEquals("X", sourceLabel(entry(null, null)))
         assertEquals("X", sourceLabel(entry("", " ")))
+    }
+
+    @Test
+    fun movieSourcesKeepsOrderWithEachCopysLabelAndUrl() {
+        val title = PlayableTitle(
+            TitleSummary(2, Kind.MOVIE, "X", null, null, null, emptyList(), null, null),
+            listOf(entry("4K", null), entry(null, "FR")),
+        )
+        assertEquals(
+            listOf(PlayerSource("4K", "u/4K"), PlayerSource("FR", "u/null")),
+            movieSources(title) { "u/${it.quality}" },
+        )
     }
 
     @Test
