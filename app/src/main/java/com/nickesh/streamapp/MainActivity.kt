@@ -18,8 +18,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Density
@@ -50,6 +52,12 @@ import com.nickesh.streamapp.nav.Navigator
 import com.nickesh.streamapp.nav.Screen
 import com.nickesh.streamapp.nav.sectionOf
 import com.nickesh.streamapp.player.PlayerScreen
+import com.nickesh.streamapp.services.CategoryScreen
+import com.nickesh.streamapp.services.CategoryViewModel
+import com.nickesh.streamapp.services.GenreGridScreen
+import com.nickesh.streamapp.services.GenreViewModel
+import com.nickesh.streamapp.services.SearchScreen
+import com.nickesh.streamapp.services.SearchViewModel
 import com.nickesh.streamapp.title.TitleScreen
 import com.nickesh.streamapp.title.TitleViewModel
 import com.nickesh.streamapp.ui.PlaceholderScreen
@@ -203,13 +211,45 @@ class MainActivity : ComponentActivity() {
                 is Screen.Title -> key(stateKey(top)) {
                     TitleScreen(titleViewModel(top.title), onPlay = play, onTrailer = ::openTrailer)
                 }
-                // The browse screens are placeholders until they are built.
-                is Screen.Placeholder, is Screen.Category, is Screen.Genre, is Screen.Search ->
-                    PlaceholderScreen(
+                is Screen.Placeholder -> PlaceholderScreen(
+                    active = section,
+                    onSelect = navigator::selectSection,
+                    onSearch = search,
+                )
+                is Screen.Category -> key(stateKey(top)) {
+                    CategoryScreen(
+                        vm = categoryViewModel(top.kind),
                         active = section,
+                        menuFocus = remember { FocusRequester() },
                         onSelect = navigator::selectSection,
                         onSearch = search,
+                        onOpenTitle = open,
+                        onPlay = playSlide,
+                        onSeeAll = { id, name -> navigator.openGenre(top.kind, id, name) },
                     )
+                }
+                is Screen.Genre -> key(stateKey(top)) {
+                    GenreGridScreen(
+                        name = top.name,
+                        vm = genreViewModel(top.kind, top.genreId),
+                        active = section,
+                        menuFocus = remember { FocusRequester() },
+                        onSelect = navigator::selectSection,
+                        onSearch = search,
+                        onOpenTitle = open,
+                        onBack = back,
+                    )
+                }
+                is Screen.Search -> key(stateKey(top)) {
+                    SearchScreen(
+                        vm = searchViewModel(top.kind),
+                        active = section,
+                        menuFocus = remember { FocusRequester() },
+                        onSelect = navigator::selectSection,
+                        onOpenTitle = open,
+                        onBack = back,
+                    )
+                }
                 is Screen.Player ->
                     PlayerScreen(top.url, top.label, top.resume, resumeStore, onExit = back)
             }
@@ -236,6 +276,38 @@ class MainActivity : ComponentActivity() {
                 movieUrl = xtream::movieUrl,
                 episodeUrl = xtream::episodeUrl,
             )
+        }
+
+    @Composable
+    private fun categoryViewModel(kind: Kind): CategoryViewModel =
+        viewModel(key = stateKey(Screen.Category(kind))) {
+            // Not the activity's: the view model outlives it.
+            val resolver = applicationContext.contentResolver
+            CategoryViewModel(
+                kind,
+                load = services::categoryHome,
+                loadDetails = tmdb::details,
+                reduceMotion = {
+                    Settings.Global.getFloat(
+                        resolver,
+                        Settings.Global.ANIMATOR_DURATION_SCALE,
+                        1f,
+                    ) == 0f
+                },
+            )
+        }
+
+    @Composable
+    private fun genreViewModel(kind: Kind, genreId: Int): GenreViewModel =
+        // The name is only the heading, so it is no part of the key.
+        viewModel(key = stateKey(Screen.Genre(kind, genreId, name = ""))) {
+            GenreViewModel(kind, genreId, page = services::genrePage)
+        }
+
+    @Composable
+    private fun searchViewModel(kind: Kind): SearchViewModel =
+        viewModel(key = stateKey(Screen.Search(kind))) {
+            SearchViewModel(kind, search = services::search)
         }
 }
 
