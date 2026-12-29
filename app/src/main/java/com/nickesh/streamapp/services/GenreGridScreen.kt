@@ -76,7 +76,6 @@ fun GenreGridScreen(
     active: MenuItem,
     menuFocus: FocusRequester,
     onSelect: (MenuItem) -> Unit,
-    onSearch: () -> Unit,
     onOpenTitle: (PlayableTitle) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -152,7 +151,6 @@ fun GenreGridScreen(
             onSelect = onSelect,
             onFocused = { onNav = true },
             onDown = { backFocus.requestFocus() },
-            onSearch = onSearch,
         )
     }
 }

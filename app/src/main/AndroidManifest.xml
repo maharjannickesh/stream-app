@@ -9,6 +9,13 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
+    <!-- The voice search opens the system recognizer in another app; API 30+ needs it listed. -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+    </queries>
+
     <!-- Cleartext is on because IPTV providers often serve plain http. -->
     <application
         android:allowBackup="false"

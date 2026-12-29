@@ -97,19 +97,6 @@ class NavigatorTest {
     }
 
     @Test
-    fun openSearch_staysInTheSection_andPopReturnsToIt() {
-        val navigator = Navigator()
-        navigator.selectSection(MenuItem.SERIES)
-
-        navigator.openSearch(Kind.SERIES)
-
-        assertEquals(Screen.Search(Kind.SERIES), navigator.stack.value.last())
-        assertEquals(MenuItem.SERIES, sectionOf(navigator.stack.value.last()))
-        assertTrue(navigator.pop())
-        assertEquals(listOf(Screen.Category(Kind.SERIES)), navigator.stack.value)
-    }
-
-    @Test
     fun openGenre_staysInTheSection_andPopReturnsToIt() {
         val navigator = Navigator()
         navigator.selectSection(MenuItem.MOVIES)

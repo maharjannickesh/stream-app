@@ -4,7 +4,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -31,9 +29,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nickesh.streamapp.ui.RingInset
@@ -48,18 +44,11 @@ val NavHeight = 132.dp
 
 private val ScrimHeight = 170.dp
 
-private val SearchableSections = setOf(MenuItem.MOVIES, MenuItem.SERIES)
-
 private fun icon(path: String): ImageVector =
     ImageVector.Builder(
         defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f,
     ).addPath(addPathNodes(path), fill = SolidColor(Color.White)).build()
 
-private val SearchIcon = icon(
-    "M15.5,14h-0.79l-0.28,-0.27C15.41,12.59 16,11.11 16,9.5 16,5.91 13.09,3 9.5,3S3,5.91 3,9.5 " +
-        "5.91,16 9.5,16c1.61,0 3.09,-0.59 4.23,-1.57l0.27,0.28v0.79l5,4.99L20.49,19l-4.99,-5z" +
-        "M9.5,14C7.01,14 5,11.99 5,9.5S7.01,5 9.5,5 14,7.01 14,9.5 11.99,14 9.5,14z",
-)
 private val SparkleIcon = icon(
     "M11,2L13.2,8.8L20,11L13.2,13.2L11,20L8.8,13.2L2,11L8.8,8.8ZM19,15L20,18L23,19L20,20L19,23" +
         "L18,20L15,19L18,18Z",
@@ -80,8 +69,7 @@ private val GearIcon = icon(
 
 /**
  * The nav shared by the section pages: the section pills centred, AI and Settings in the right
- * corner, and [active] filled in. [menuFocus] lands on the active pill. A section that can be
- * searched hangs a Search chip under its pill, between the pill and the page.
+ * corner, and [active] filled in. [menuFocus] lands on the active pill.
  */
 @Composable
 fun TopMenu(
@@ -91,9 +79,7 @@ fun TopMenu(
     onFocused: () -> Unit,
     onDown: () -> Unit,
     modifier: Modifier = Modifier,
-    onSearch: () -> Unit = {},
 ) {
-    val chipFocus = remember { FocusRequester() }
     fun Modifier.landing(item: MenuItem) =
         if (item == active) focusRequester(menuFocus) else this
     // The ring's gap is outside the pill, so it comes off the margins for the pills to sit on them.
@@ -135,28 +121,12 @@ fun TopMenu(
                 MenuItem.SERIES to "Series",
                 MenuItem.LIVE_TV to "Live TV",
             ).forEach { (item, label) ->
-                val hasChip = item == active && item in SearchableSections
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    MenuButton(
-                        label,
-                        current = active == item,
-                        modifier = Modifier.landing(item).onDpad { key ->
-                            (hasChip && key == Key.DirectionDown).also { if (it) chipFocus.requestFocus() }
-                        },
-                    ) { onSelect(item) }
-                    if (hasChip) {
-                        SearchChip(
-                            // First, so that what follows has the chip's real size.
-                            Modifier.hangBelow().focusRequester(chipFocus).onDpad { key ->
-                                if (key == Key.DirectionUp) menuFocus.requestFocus()
-                                // Nothing is beside it. Down carries on into the page.
-                                key == Key.DirectionUp || key == Key.DirectionLeft ||
-                                    key == Key.DirectionRight
-                            },
-                            onSearch,
-                        )
-                    }
-                }
+                // No DOWN handler: unconsumed, it reaches the Box's onKeyEvent, which enters the page.
+                MenuButton(
+                    label,
+                    current = active == item,
+                    modifier = Modifier.landing(item),
+                ) { onSelect(item) }
             }
         }
         Row(
@@ -176,32 +146,6 @@ fun TopMenu(
                 modifier = Modifier.landing(MenuItem.SETTINGS).onDpad { it == Key.DirectionRight },
             ) { onSelect(MenuItem.SETTINGS) }
         }
-    }
-}
-
-/** Takes no room, and draws centred below its place, so the pill row does not move for it. */
-private fun Modifier.hangBelow(): Modifier = layout { measurable, _ ->
-    val placeable = measurable.measure(Constraints())
-    layout(0, 0) { placeable.place(-placeable.width / 2, 0) }
-}
-
-@Composable
-private fun SearchChip(modifier: Modifier, onClick: () -> Unit) {
-    Row(
-        modifier
-            .ringedPill(primary = false, onClick = onClick)
-            .height(48.dp)
-            .padding(horizontal = 20.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Image(
-            SearchIcon,
-            contentDescription = null,
-            Modifier.size(26.dp),
-            colorFilter = ColorFilter.tint(Tokens.Text),
-        )
-        Spacer(Modifier.width(8.dp))
-        Text("Search", color = Tokens.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
     }
 }
 

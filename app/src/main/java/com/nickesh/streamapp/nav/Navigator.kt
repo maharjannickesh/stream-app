@@ -18,7 +18,6 @@ sealed interface Screen {
     /** The base of the Movies and Series sections. */
     data class Category(val kind: Kind) : Screen
     data class Genre(val kind: Kind, val genreId: Int, val name: String) : Screen
-    data class Search(val kind: Kind) : Screen
     /** [resume] is what progress is saved under; null saves none. */
     data class Player(val url: String, val label: String, val resume: ResumeItem?) : Screen {
         // The url carries the provider password.
@@ -32,7 +31,6 @@ fun sectionOf(screen: Screen): MenuItem? = when (screen) {
     is Screen.Placeholder -> screen.item
     is Screen.Category -> screen.kind.section
     is Screen.Genre -> screen.kind.section
-    is Screen.Search -> screen.kind.section
     is Screen.Title, is Screen.Player, Screen.Settings, Screen.Setup -> null
 }
 
@@ -64,8 +62,6 @@ class Navigator {
         }
         _stack.value = listOf(base)
     }
-
-    fun openSearch(kind: Kind) = push(Screen.Search(kind))
 
     fun openGenre(kind: Kind, id: Int, name: String) = push(Screen.Genre(kind, id, name))
 

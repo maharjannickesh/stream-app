@@ -1,8 +1,16 @@
 package com.nickesh.streamapp.services
 
-import androidx.activity.compose.BackHandler
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
@@ -11,16 +19,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -41,12 +52,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
@@ -56,18 +72,16 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nickesh.streamapp.data.PlayableTitle
-import com.nickesh.streamapp.home.MenuItem
-import com.nickesh.streamapp.home.TopMenu
 import com.nickesh.streamapp.ui.PillButton
 import com.nickesh.streamapp.ui.glass
 import com.nickesh.streamapp.ui.onDpad
 import com.nickesh.streamapp.ui.theme.Tokens
+import com.nickesh.streamapp.ui.tvFocusable
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-// Clear of the Search chip that hangs under the active nav pill, which ends at 189.
+// The content starts below the nav, clear of the search affordance that hangs under the active pill.
 private val ContentTop = 196.dp
 
 // Nine cards and their gaps are what fits between the gutters.
@@ -79,103 +93,205 @@ private val GlowRoom = 16.dp
 
 private val FieldShape = RoundedCornerShape(Tokens.ButtonRadius)
 
-/** A text field over the posters that match it. */
+// The magnifier is a circle; grown wide it becomes a pill-ended bar.
+private val CollapsedSize = 56.dp
+private val BarWidth = 760.dp
+private val BarShape = RoundedCornerShape(28.dp)
+
+private fun icon(path: String): ImageVector =
+    ImageVector.Builder(
+        defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f,
+    ).addPath(addPathNodes(path), fill = SolidColor(Color.White)).build()
+
+private val MagnifierIcon = icon(
+    "M15.5,14h-0.79l-0.28,-0.27C15.41,12.59 16,11.11 16,9.5 16,5.91 13.09,3 9.5,3S3,5.91 3,9.5 " +
+        "5.91,16 9.5,16c1.61,0 3.09,-0.59 4.23,-1.57l0.27,0.28v0.79l5,4.99L20.49,19l-4.99,-5z" +
+        "M9.5,14C7.01,14 5,11.99 5,9.5S7.01,5 9.5,5 14,7.01 14,9.5 11.99,14 9.5,14z",
+)
+private val ClearIcon = icon(
+    "M19,6.41L17.59,5 12,10.59 6.41,5 5,6.41 10.59,12 5,17.59 6.41,19 12,13.41 17.59,19 19,17.59" +
+        "L13.41,12z",
+)
+private val MicIcon = icon(
+    "M12,14c1.66,0 3,-1.34 3,-3L15,5c0,-1.66 -1.34,-3 -3,-3S9,3.34 9,5v6c0,1.66 1.34,3 3,3z" +
+        "M17,11c0,2.76 -2.24,5 -5,5s-5,-2.24 -5,-5L5,11c0,3.53 2.61,6.43 6,6.92L11,21h2v-3.08" +
+        "c3.39,-0.49 6,-3.39 6,-6.92h-2z",
+)
+
+/**
+ * The one affordance that morphs: a magnifier that grows into a search bar. Collapsed it is a
+ * single focusable glass circle; OK opens it. Expanded it is a [BarWidth] bar holding the magnifier,
+ * the field, a clear ✕ (only while there is text) and a voice mic. The width animates, so pressing
+ * OK reads as the bar expanding out of the icon.
+ */
 @Composable
-fun SearchScreen(
-    vm: SearchViewModel,
-    active: MenuItem,
-    menuFocus: FocusRequester,
-    onSelect: (MenuItem) -> Unit,
-    onOpenTitle: (PlayableTitle) -> Unit,
-    onBack: () -> Unit,
+fun SearchBar(
+    searchActive: Boolean,
+    query: String,
+    reduceMotion: Boolean,
+    searchFocus: FocusRequester,
+    fieldFocus: FocusRequester,
+    onExpand: () -> Unit,
+    onQuery: (String) -> Unit,
+    onClear: () -> Unit,
+    onFieldFocused: () -> Unit,
+    onUp: () -> Unit,
+    onDown: () -> Unit,
+    onMagnifierDown: () -> Unit,
 ) {
-    val state by vm.state.collectAsStateWithLifecycle()
+    val clearFocus = remember { FocusRequester() }
+    val micFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    val fieldFocus = remember { FocusRequester() }
-    val retryFocus = remember { FocusRequester() }
-    // Set by the grid, which alone knows how to scroll to a poster.
-    val enterGrid = remember { arrayOf<() -> Unit>({}) }
-    // Saved, so coming back from a title restores focus.
-    var position by rememberSaveable { mutableIntStateOf(0) }
-    var inGrid by rememberSaveable { mutableStateOf(false) }
-    val hasResults = state.results.isNotEmpty()
+    val hasText = query.isNotBlank()
 
-    BackHandler(onBack = onBack)
-
-    LaunchedEffect(Unit) {
-        withFrameNanos {}
-        if (inGrid && hasResults) {
-            enterGrid[0]()
-        } else {
-            fieldFocus.requestFocus()
-            keyboard?.show()
+    // The spoken words drop straight into the query; a missing recognizer is a no-op.
+    val context = LocalContext.current
+    val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { onQuery(it) }
+    }
+    fun launchVoice() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Search")
+        try {
+            voice.launch(intent)
+        } catch (e: ActivityNotFoundException) {
+            // No voice app installed: nothing to open, so leave the field as it is.
         }
     }
 
-    fun down() {
-        if (hasResults) enterGrid[0]() else if (state.failed) retryFocus.requestFocus()
-    }
+    val width by animateDpAsState(
+        targetValue = if (searchActive) BarWidth else CollapsedSize,
+        animationSpec = if (reduceMotion) snap() else tween(250),
+        label = "searchWidth",
+    )
+    val contentAlpha by animateFloatAsState(
+        targetValue = if (searchActive) 1f else 0f,
+        animationSpec = if (reduceMotion) snap() else tween(250),
+        label = "searchContentAlpha",
+    )
 
-    Box(Modifier.fillMaxSize().background(Tokens.Background)) {
-        Column(Modifier.fillMaxSize().padding(top = ContentTop)) {
+    Box(
+        Modifier
+            .width(width)
+            .height(CollapsedSize)
+            .glass(BarShape),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        if (!searchActive) {
+            // One focusable unit: OK opens the bar, Up returns to the nav, Down enters the page.
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .focusRequester(searchFocus)
+                    .onDpad { key ->
+                        when (key) {
+                            Key.DirectionUp -> true.also { onUp() }
+                            Key.DirectionDown -> true.also { onMagnifierDown() }
+                            Key.DirectionLeft, Key.DirectionRight -> true
+                            else -> false
+                        }
+                    }
+                    .tvFocusable(BarShape, shadow = false, onClick = onExpand),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    MagnifierIcon,
+                    contentDescription = "Search",
+                    Modifier.size(28.dp),
+                    colorFilter = ColorFilter.tint(Tokens.Text),
+                )
+            }
+        } else {
             Row(
-                Modifier.padding(start = Tokens.SafeH),
-                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Search", color = Tokens.Text, fontSize = 32.sp, fontWeight = FontWeight.SemiBold)
+                // Always the leading element; the field and the trailing icons fade in beside it.
+                Image(
+                    MagnifierIcon,
+                    contentDescription = null,
+                    Modifier.size(28.dp),
+                    colorFilter = ColorFilter.tint(Tokens.Text),
+                )
                 SearchField(
-                    state.query,
+                    query = query,
+                    modifier = Modifier.weight(1f).alpha(contentAlpha),
                     focusRequester = fieldFocus,
-                    onQuery = {
-                        // Other results are coming, so the old place in them means nothing.
-                        if (it.trim() != state.query.trim()) position = 0
-                        vm.onQuery(it)
-                    },
-                    onFocused = { inGrid = false },
-                    onUp = { menuFocus.requestFocus() },
-                    onDown = ::down,
+                    onQuery = onQuery,
+                    onFocused = onFieldFocused,
+                    onUp = onUp,
+                    onDown = onDown,
+                    onRight = { (if (hasText) clearFocus else micFocus).requestFocus() },
                     onDone = {
                         keyboard?.hide()
-                        if (hasResults) enterGrid[0]()
+                        onDown()
                     },
                 )
-            }
-            when {
-                hasResults -> Results(
-                    state,
-                    position = position,
-                    onPosition = {
-                        position = it
-                        inGrid = true
-                    },
-                    onEnter = { enterGrid[0] = it },
-                    fieldFocus = fieldFocus,
-                    retryFocus = retryFocus,
-                    onLoadMore = vm::loadMore,
-                    onRetry = vm::retry,
-                    onOpenTitle = onOpenTitle,
-                )
-                state.failed -> Message("Couldn't search. Check your connection and try again.") {
-                    RetryButton(retryFocus, onUp = { fieldFocus.requestFocus() }) {
-                        // The button is about to go, and would take focus with it.
-                        fieldFocus.requestFocus()
-                        vm.retry()
-                    }
+                if (hasText) {
+                    BarIcon(
+                        ClearIcon,
+                        description = "Clear",
+                        focusRequester = clearFocus,
+                        modifier = Modifier.alpha(contentAlpha),
+                        onDpad = { key ->
+                            when (key) {
+                                Key.DirectionUp -> true.also { onUp() }
+                                Key.DirectionDown -> true.also { onDown() }
+                                Key.DirectionLeft -> true.also { fieldFocus.requestFocus() }
+                                Key.DirectionRight -> true.also { micFocus.requestFocus() }
+                                else -> false
+                            }
+                        },
+                        onClick = onClear,
+                    )
                 }
-                state.query.isBlank() -> Message("Type a title to search.")
-                state.loading -> Message("Searching…")
-                else -> Message("No results")
+                BarIcon(
+                    MicIcon,
+                    description = "Voice search",
+                    focusRequester = micFocus,
+                    modifier = Modifier.alpha(contentAlpha),
+                    onDpad = { key ->
+                        when (key) {
+                            Key.DirectionUp -> true.also { onUp() }
+                            Key.DirectionDown -> true.also { onDown() }
+                            Key.DirectionLeft ->
+                                true.also { (if (hasText) clearFocus else fieldFocus).requestFocus() }
+                            Key.DirectionRight -> true
+                            else -> false
+                        }
+                    },
+                    onClick = ::launchVoice,
+                )
             }
         }
-        TopMenu(
-            active = active,
-            menuFocus = menuFocus,
-            onSelect = onSelect,
-            onFocused = { inGrid = false },
-            onDown = { fieldFocus.requestFocus() },
-            // Already here.
-            onSearch = {},
+    }
+}
+
+/** A round, focusable icon that lives inside the bar. */
+@Composable
+private fun RowScope.BarIcon(
+    image: ImageVector,
+    description: String,
+    focusRequester: FocusRequester,
+    modifier: Modifier,
+    onDpad: (Key) -> Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier
+            .size(44.dp)
+            .focusRequester(focusRequester)
+            .onDpad(onDpad)
+            .tvFocusable(CircleShape, shadow = false, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            image,
+            contentDescription = description,
+            Modifier.size(26.dp),
+            colorFilter = ColorFilter.tint(Tokens.Text),
         )
     }
 }
@@ -184,11 +300,13 @@ fun SearchScreen(
 @Composable
 private fun SearchField(
     query: String,
+    modifier: Modifier,
     focusRequester: FocusRequester,
     onQuery: (String) -> Unit,
     onFocused: () -> Unit,
     onUp: () -> Unit,
     onDown: () -> Unit,
+    onRight: () -> Unit,
     onDone: () -> Unit,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
@@ -196,14 +314,18 @@ private fun SearchField(
     var field by remember { mutableStateOf(TextFieldValue(query, TextRange(query.length))) }
     var focused by remember { mutableStateOf(false) }
 
+    // Clear and voice set the query from outside; keep what is shown in step with it.
+    LaunchedEffect(query) {
+        if (query != field.text) field = TextFieldValue(query, TextRange(query.length))
+    }
+
     BasicTextField(
         value = field,
         onValueChange = {
             field = it
             onQuery(it.text)
         },
-        modifier = Modifier
-            .width(720.dp)
+        modifier = modifier
             .focusRequester(focusRequester)
             .onFocusChanged {
                 focused = it.isFocused
@@ -214,8 +336,9 @@ private fun SearchField(
                 when (key) {
                     Key.DirectionUp -> true.also { onUp() }
                     Key.DirectionDown -> true.also { onDown() }
-                    // Nothing is beside it.
-                    Key.DirectionLeft, Key.DirectionRight -> true
+                    // The magnifier on the left is not focusable; the icons are on the right.
+                    Key.DirectionLeft -> true
+                    Key.DirectionRight -> true.also { onRight() }
                     Key.DirectionCenter -> true.also { keyboard?.show() }
                     else -> false
                 }
@@ -232,14 +355,14 @@ private fun SearchField(
         decorationBox = { text ->
             Box(
                 Modifier
-                    .height(56.dp)
-                    .glass(FieldShape)
+                    .height(48.dp)
+                    .fillMaxWidth()
                     .border(
                         Tokens.FocusBorder,
                         if (focused) Tokens.Focus else Color.Transparent,
                         FieldShape,
                     )
-                    .padding(horizontal = 24.dp),
+                    .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 if (field.text.isEmpty()) {
@@ -249,6 +372,56 @@ private fun SearchField(
             }
         },
     )
+}
+
+/**
+ * The hosted results region: the grid of matches, or the message that stands in for it. The field
+ * that drives it lives in [SearchBar]; [fieldFocus] lets the grid's top row return to it, and
+ * [onEnter] hands the caller a way to drop focus into the grid.
+ */
+@Composable
+fun SearchResults(
+    state: SearchState,
+    fieldFocus: FocusRequester,
+    onEnter: (() -> Unit) -> Unit,
+    onInGrid: () -> Unit,
+    onLoadMore: () -> Unit,
+    onRetry: () -> Unit,
+    onOpenTitle: (PlayableTitle) -> Unit,
+) {
+    val retryFocus = remember { FocusRequester() }
+    // Saved, so coming back from a title restores focus.
+    var position by rememberSaveable { mutableIntStateOf(0) }
+    val hasResults = state.results.isNotEmpty()
+
+    Column(Modifier.fillMaxSize().padding(top = ContentTop)) {
+        when {
+            hasResults -> Results(
+                state,
+                position = position,
+                onPosition = {
+                    position = it
+                    onInGrid()
+                },
+                onEnter = onEnter,
+                fieldFocus = fieldFocus,
+                retryFocus = retryFocus,
+                onLoadMore = onLoadMore,
+                onRetry = onRetry,
+                onOpenTitle = onOpenTitle,
+            )
+            state.failed -> Message("Couldn't search. Check your connection and try again.") {
+                RetryButton(retryFocus, onUp = { fieldFocus.requestFocus() }) {
+                    // The button is about to go, and would take focus with it.
+                    fieldFocus.requestFocus()
+                    onRetry()
+                }
+            }
+            state.query.isBlank() -> Message("Type a title to search.")
+            state.loading -> Message("Searching…")
+            else -> Message("No results")
+        }
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)

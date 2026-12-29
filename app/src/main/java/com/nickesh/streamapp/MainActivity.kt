@@ -56,7 +56,6 @@ import com.nickesh.streamapp.services.CategoryScreen
 import com.nickesh.streamapp.services.CategoryViewModel
 import com.nickesh.streamapp.services.GenreGridScreen
 import com.nickesh.streamapp.services.GenreViewModel
-import com.nickesh.streamapp.services.SearchScreen
 import com.nickesh.streamapp.services.SearchViewModel
 import com.nickesh.streamapp.title.TitleScreen
 import com.nickesh.streamapp.title.TitleViewModel
@@ -184,15 +183,6 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val search: () -> Unit = {
-            when (section) {
-                MenuItem.MOVIES -> navigator.openSearch(Kind.MOVIE)
-                MenuItem.SERIES -> navigator.openSearch(Kind.SERIES)
-                // Live TV search is not built yet.
-                else -> Unit
-            }
-        }
-
         // Back unstacks, then goes Home from another section, and only on Home leaves the app.
         BackHandler(enabled = stack.size > 1 || section != MenuItem.HOME) {
             if (stack.size > 1) back() else navigator.selectSection(MenuItem.HOME)
@@ -217,15 +207,14 @@ class MainActivity : ComponentActivity() {
                 is Screen.Placeholder -> PlaceholderScreen(
                     active = section,
                     onSelect = navigator::selectSection,
-                    onSearch = search,
                 )
                 is Screen.Category -> key(stateKey(top)) {
                     CategoryScreen(
                         vm = categoryViewModel(top.kind),
+                        searchVm = searchViewModel(top.kind),
                         active = section,
                         menuFocus = remember { FocusRequester() },
                         onSelect = navigator::selectSection,
-                        onSearch = search,
                         onOpenTitle = open,
                         onPlay = playSlide,
                         onSeeAll = { id, name -> navigator.openGenre(top.kind, id, name) },
@@ -235,17 +224,6 @@ class MainActivity : ComponentActivity() {
                     GenreGridScreen(
                         name = top.name,
                         vm = genreViewModel(top.kind, top.genreId),
-                        active = section,
-                        menuFocus = remember { FocusRequester() },
-                        onSelect = navigator::selectSection,
-                        onSearch = search,
-                        onOpenTitle = open,
-                        onBack = back,
-                    )
-                }
-                is Screen.Search -> key(stateKey(top)) {
-                    SearchScreen(
-                        vm = searchViewModel(top.kind),
                         active = section,
                         menuFocus = remember { FocusRequester() },
                         onSelect = navigator::selectSection,
@@ -309,7 +287,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun searchViewModel(kind: Kind): SearchViewModel =
-        viewModel(key = stateKey(Screen.Search(kind))) {
+        viewModel(key = "search-$kind") {
             SearchViewModel(kind, search = services::search)
         }
 }
@@ -320,7 +298,6 @@ private fun stateKey(screen: Screen): String = when (screen) {
     is Screen.Placeholder -> "placeholder-${screen.item}"
     is Screen.Category -> "category-${screen.kind}"
     is Screen.Genre -> "genre-${screen.kind}-${screen.genreId}"
-    is Screen.Search -> "search-${screen.kind}"
     Screen.Settings -> "settings"
     Screen.Setup -> "setup"
     is Screen.Player -> "player"
