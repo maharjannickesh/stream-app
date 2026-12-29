@@ -34,6 +34,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.nickesh.streamapp.config.AppConfig
 import com.nickesh.streamapp.config.Config
 import com.nickesh.streamapp.data.BrowseCache
+import com.nickesh.streamapp.data.CatalogIndex
 import com.nickesh.streamapp.data.Channel
 import com.nickesh.streamapp.data.HomeCache
 import com.nickesh.streamapp.data.HomeRepository
@@ -112,6 +113,12 @@ class MainActivity : ComponentActivity() {
     private val favoritesStore by lazy { FavoritesStore(applicationContext.cacheDir) }
     private val recentsStore by lazy { RecentsStore(applicationContext.cacheDir) }
     private val catalog by lazy { ProviderCatalog(xtream, applicationContext.cacheDir) }
+    // One index shared by Home and the browse sections, so the catalog is read and indexed once per
+    // account rather than once per screen: two builds at once thrash a low-memory TV into swap.
+    private val catalogIndex by lazy {
+        val cat = catalog
+        CatalogIndex { cat.entries() }
+    }
     private val titleSource by lazy {
         // A local, so the retained view models hold the client and not the activity.
         val client = tmdb
@@ -125,8 +132,7 @@ class MainActivity : ComponentActivity() {
     }
     // Per activity, so a rebuild for another account drops the matcher it has cached.
     private val services by lazy {
-        val cat = catalog
-        ServicesRepository(titleSource, entriesProvider = { cat.entries() })
+        ServicesRepository(titleSource, catalogIndex)
     }
     private val browseCache by lazy { BrowseCache(applicationContext.cacheDir) }
     private val liveCatalog by lazy { LiveCatalog(xtream, applicationContext.cacheDir) }
@@ -139,7 +145,7 @@ class MainActivity : ComponentActivity() {
     private val home: HomeViewModel by viewModels {
         viewModelFactory {
             initializer {
-                val repository = HomeRepository(tmdb, catalog)
+                val repository = HomeRepository(tmdb, catalogIndex)
                 // Not the activity's: the view model outlives it.
                 val resolver = applicationContext.contentResolver
                 HomeViewModel(

@@ -10,8 +10,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
@@ -69,11 +67,15 @@ fun defaultRails(kind: Kind): List<Pair<Int, String>> = when (kind) {
  */
 class ServicesRepository(
     private val source: TitleSource,
-    private val entriesProvider: suspend () -> List<ProviderEntry>,
+    private val index: CatalogIndex,
     private val railsFor: (Kind) -> List<Pair<Int, String>> = ::defaultRails,
 ) {
-    private val matcherLock = Mutex()
-    private var cachedMatcher: CatalogMatcher? = null
+    /** For callers and tests that are not sharing an index: wraps [entriesProvider] in its own. */
+    constructor(
+        source: TitleSource,
+        entriesProvider: suspend () -> List<ProviderEntry>,
+        railsFor: (Kind) -> List<Pair<Int, String>> = ::defaultRails,
+    ) : this(source, CatalogIndex(entriesProvider), railsFor)
 
     suspend fun categoryHome(kind: Kind): CategoryHome = categoryHomeStream(kind).last()
 
@@ -82,7 +84,7 @@ class ServicesRepository(
      * resolves, with the rails so far in screen order. The last value is the complete section.
      */
     fun categoryHomeStream(kind: Kind): Flow<CategoryHome> = flow {
-        val matcher = attempt { matcher() }
+        val matcher = attempt { index.matcher() }
         if (matcher == null) {
             emit(CategoryHome(emptyList(), emptyList()))
             return@flow
@@ -118,7 +120,7 @@ class ServicesRepository(
      * indexed: indexing it anew takes minutes of CPU on a TV. Empty if there is no catalog to use.
      */
     suspend fun refresh(kind: Kind): CategoryHome {
-        attempt { matcher() } ?: return CategoryHome(emptyList(), emptyList())
+        attempt { index.matcher() } ?: return CategoryHome(emptyList(), emptyList())
         return categoryHome(kind)
     }
 
@@ -150,20 +152,8 @@ class ServicesRepository(
         fetch: suspend () -> TitlePage,
     ): Pair<List<PlayableTitle>, Boolean> {
         val result = fetch()
-        return matcher().playable(result.titles) to result.hasMore
+        return index.matcher().playable(result.titles) to result.hasMore
     }
-
-    /**
-     * Built once and kept, since reading and indexing the catalog takes seconds on a TV. A failure
-     * to read the catalog is thrown and nothing is kept, so the next call tries again.
-     */
-    private suspend fun matcher(): CatalogMatcher = matcherLock.withLock {
-        cachedMatcher ?: index(entriesProvider()).also { cachedMatcher = it }
-    }
-
-    // Indexing tens of thousands of entries is too slow for the caller's thread.
-    private suspend fun index(entries: List<ProviderEntry>): CatalogMatcher =
-        withContext(Dispatchers.Default) { CatalogMatcher(entries) }
 
     private suspend fun CatalogMatcher.playable(titles: List<TitleSummary>): List<PlayableTitle> =
         withContext(Dispatchers.Default) {

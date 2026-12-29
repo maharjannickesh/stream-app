@@ -24,23 +24,25 @@ sealed interface HomeLoad {
 }
 
 /** The home screen's titles: what TMDB says is hot, narrowed to what the provider can play. */
-class HomeRepository(private val tmdb: TmdbClient, private val catalog: ProviderCatalog) {
+class HomeRepository(private val tmdb: TmdbClient, private val index: CatalogIndex) {
+
+    /** For callers and tests that are not sharing an index: reads the catalog through its own. */
+    constructor(tmdb: TmdbClient, catalog: ProviderCatalog) : this(tmdb, CatalogIndex(catalog::entries))
 
     suspend fun load(): HomeLoad {
         val (trending, popular) = attempt { tmdb.trendingToday() to tmdb.popular() }
             ?: return HomeLoad.Failed(TMDB_FAILED)
         var rejected = false
-        val entries = attempt {
+        // Shared with the browse sections, so the catalog is indexed once, not once per screen.
+        val matcher = attempt {
             try {
-                catalog.entries()
+                index.matcher()
             } catch (e: XtreamAuthException) {
                 rejected = true
                 throw e
             }
         } ?: return HomeLoad.Failed(if (rejected) PROVIDER_REJECTED else PROVIDER_FAILED)
-        // Indexing tens of thousands of entries is too slow for the caller's thread.
         return withContext(Dispatchers.Default) {
-            val matcher = CatalogMatcher(entries)
             HomeLoad.Ready(
                 HomeContent(
                     slides = matcher.playable(trending).take(MAX_SLIDES),
