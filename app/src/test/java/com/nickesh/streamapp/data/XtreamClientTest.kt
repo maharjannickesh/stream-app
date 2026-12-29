@@ -1,5 +1,6 @@
 package com.nickesh.streamapp.data
 
+import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import kotlinx.coroutines.test.runTest
@@ -256,7 +257,7 @@ class XtreamClientTest {
         serveLists()
         val catalog = ProviderCatalog(client, cacheDir) { 0L }
         catalog.entries()
-        cacheDir.listFiles()!!.single().writeText("{not json")
+        File(cacheDir, "provider_catalog.json").writeText("{not json")
 
         assertEquals(5, catalog.entries().size)
         assertEquals(4, server.requestCount)

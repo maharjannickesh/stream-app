@@ -22,7 +22,10 @@ class ProviderCatalog(
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val file = File(cacheDir, CACHE_FILE)
+    private val ageFile = File(cacheDir, "$CACHE_FILE.fetchedAt")
     private val lock = Mutex()
+    // Separate from [lock], so a refresh that takes minutes does not hold up [entries].
+    private val refreshLock = Mutex()
     // A catalog made before a clear belongs to the old account and must not write again.
     private val generation = synchronized(diskLock) { clears }
 
@@ -32,17 +35,24 @@ class ProviderCatalog(
     }
 
     /** How long ago the cache was fetched, or null when there is no readable cache. */
-    suspend fun ageMs(): Long? = lock.withLock {
-        withContext(Dispatchers.IO) { readCached()?.let { now() - it.fetchedAt } }
+    suspend fun ageMs(): Long? = withContext(Dispatchers.IO) {
+        // From the sidecar: decoding the whole catalog for one number would cost too much memory.
+        val fetchedAt = try {
+            ageFile.readText().toLongOrNull()
+        } catch (_: IOException) {
+            null
+        }
+        fetchedAt?.takeIf { file.exists() }?.let { now() - it }
     }
 
     /** Fetches whatever the cache's age. A failure is thrown and leaves the cache as it was. */
-    suspend fun refresh(): List<ProviderEntry> = lock.withLock {
+    suspend fun refresh(): List<ProviderEntry> = refreshLock.withLock {
         withContext(Dispatchers.IO) { fetch() }
     }
 
+    /** An empty answer is more likely a provider fault than a catalog, so it is not cached. */
     private suspend fun fetch(): List<ProviderEntry> =
-        (client.vodStreams() + client.seriesList()).also(::write)
+        (client.vodStreams() + client.seriesList()).also { if (it.isNotEmpty()) write(it) }
 
     /** Null when there is no cache or it cannot be read. */
     private fun readCached(): Cached? =
@@ -56,19 +66,29 @@ class ProviderCatalog(
 
     /** Failing to cache is not failing to load, so a write error is dropped. */
     private fun write(entries: List<ProviderEntry>) {
-        val temp = File(file.path + ".tmp")
         synchronized(diskLock) {
             if (generation != clears) return
-            try {
+            val fetchedAt = now()
+            val written = replace(file) { temp ->
                 temp.outputStream().buffered().use {
-                    Json.encodeToStream(Cached(now(), entries), it)
+                    Json.encodeToStream(Cached(fetchedAt, entries), it)
                 }
-                // Renamed into place so a killed process never leaves half a cache.
-                if (!temp.renameTo(file)) temp.delete()
-            } catch (_: IOException) {
-                temp.delete()
             }
+            if (written) replace(ageFile) { it.writeText(fetchedAt.toString()) }
         }
+    }
+
+    /** Renamed into place so a reader or a killed process never sees half a file. */
+    private fun replace(target: File, writeTo: (File) -> Unit): Boolean {
+        val temp = File(target.path + ".tmp")
+        val replaced = try {
+            writeTo(temp)
+            temp.renameTo(target)
+        } catch (_: IOException) {
+            false
+        }
+        if (!replaced) temp.delete()
+        return replaced
     }
 
     @Serializable

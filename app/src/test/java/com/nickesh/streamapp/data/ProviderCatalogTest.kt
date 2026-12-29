@@ -3,7 +3,13 @@ package com.nickesh.streamapp.data
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -26,6 +32,7 @@ class ProviderCatalogTest {
     /** The id of the one movie the server carries. */
     @Volatile private var movieId = 1
     @Volatile private var failing = false
+    @Volatile private var noMovies = false
     @Volatile private var onSeries: () -> Unit = {}
 
     @Before
@@ -35,7 +42,9 @@ class ProviderCatalogTest {
                 if (failing) return MockResponse().setResponseCode(500)
                 return when (request.requestUrl!!.queryParameter("action")) {
                     "get_vod_streams" ->
-                        MockResponse().setBody("""[{"stream_id":$movieId,"name":"Movie"}]""")
+                        MockResponse().setBody(
+                            if (noMovies) "[]" else """[{"stream_id":$movieId,"name":"Movie"}]""",
+                        )
                     else -> {
                         onSeries()
                         MockResponse().setBody("[]")
@@ -146,6 +155,57 @@ class ProviderCatalogTest {
         catalog.entries()
         clock += 5_000L
 
+        assertEquals(5_000L, catalog.ageMs())
+    }
+
+    @Test
+    fun ageMs_readsTheSidecar_notTheCatalog() = runTest {
+        catalog().entries()
+        file.writeText("{not json")
+        clock += 5_000L
+
+        assertEquals(5_000L, catalog().ageMs())
+    }
+
+    @Test
+    fun entries_returnsCache_whileRefreshIsMidFetch() = runTest {
+        val catalog = catalog()
+        catalog.entries()
+        movieId = 2
+        val fetching = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        onSeries = {
+            fetching.countDown()
+            release.await(10, TimeUnit.SECONDS)
+        }
+        val refresh = async(Dispatchers.IO) { catalog.refresh() }
+        assertTrue(fetching.await(5, TimeUnit.SECONDS))
+
+        // A real dispatcher, so the timeout is real time and not the test's virtual clock.
+        val cached = withContext(Dispatchers.Default) {
+            withTimeoutOrNull(2_000L) { catalog.entries() }
+        }
+        release.countDown()
+
+        assertEquals(listOf(1), cached?.ids())
+        assertEquals(listOf(2), refresh.await().ids())
+    }
+
+    @Test
+    fun emptyCatalog_isReturnedButNeverCached() = runTest {
+        noMovies = true
+        val catalog = catalog()
+
+        assertTrue(catalog.entries().isEmpty())
+        assertFalse(file.exists())
+        assertNull(catalog.ageMs())
+
+        noMovies = false
+        assertEquals(listOf(1), catalog.entries().ids())
+        noMovies = true
+        clock += 5_000L
+        assertTrue(catalog.refresh().isEmpty())
+        assertEquals(listOf(1), catalog.entries().ids())
         assertEquals(5_000L, catalog.ageMs())
     }
 
