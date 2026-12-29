@@ -231,11 +231,10 @@ class MainActivity : ComponentActivity() {
         if (!config.isConfigured) return
         lifecycleScope.launch {
             val item = withContext(Dispatchers.IO) { resumeItemFor(link, resumeStore::find) }
-            nav.navigator.selectSection(MenuItem.HOME)
-            if (item != null) {
-                nav.navigator.push(
-                    Screen.Player(resumeUrl(item), item.title, item, live = false),
-                )
+            if (item == null) {
+                nav.navigator.selectSection(MenuItem.HOME)
+            } else {
+                nav.navigator.playFromLink(resumeUrl(item), item.title, item)
             }
         }
     }
@@ -446,7 +445,7 @@ class MainActivity : ComponentActivity() {
                     }
                     // Keyed: a resume link can replace one player with another, and the view
                     // is bound to its player only when it is made.
-                    is Screen.Player -> key(top.url) {
+                    is Screen.Player -> key(top.url, top.request) {
                         PlayerScreen(
                             top.url,
                             top.label,

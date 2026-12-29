@@ -6,6 +6,7 @@ import com.nickesh.streamapp.data.TitleSummary
 import com.nickesh.streamapp.home.MenuItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -115,6 +116,25 @@ class NavigatorTest {
         assertEquals(MenuItem.MOVIES, sectionOf(navigator.stack.value.last()))
         assertTrue(navigator.pop())
         assertEquals(listOf(Screen.Category(Kind.MOVIE)), navigator.stack.value)
+    }
+
+    /** A link to what is already playing must still make a new player, which starts playing. */
+    @Test
+    fun playFromLink_isANewPlayerEveryTime_overHome() {
+        val navigator = Navigator()
+        navigator.selectSection(MenuItem.LIVE_TV)
+
+        navigator.playFromLink(player.url, player.label, resume = null)
+        val first = navigator.stack.value
+        navigator.playFromLink(player.url, player.label, resume = null)
+        val second = navigator.stack.value
+
+        assertEquals(listOf(Screen.Home, second.last()), second)
+        assertNotEquals(
+            (first.last() as Screen.Player).request,
+            (second.last() as Screen.Player).request,
+        )
+        assertNotEquals(player.request, (first.last() as Screen.Player).request)
     }
 
     @Test

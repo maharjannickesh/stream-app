@@ -32,6 +32,8 @@ sealed interface Screen {
         val label: String,
         val resume: ResumeItem?,
         val live: Boolean = false,
+        /** Set for a player opened by a link, so that each is a new one; 0 otherwise. */
+        val request: Int = 0,
     ) : Screen {
         // The url carries the provider password.
         override fun toString() = "Player(label=$label)"
@@ -59,6 +61,7 @@ private val Kind.section: MenuItem
 class Navigator {
     private val _stack = MutableStateFlow<List<Screen>>(listOf(Screen.Home))
     val stack: StateFlow<List<Screen>> = _stack.asStateFlow()
+    private var linkRequests = 0
 
     /** Pushing what is already on top does nothing, so a double press cannot stack it twice. */
     fun push(s: Screen) {
@@ -76,6 +79,15 @@ class Navigator {
             MenuItem.SETTINGS -> return push(Screen.Settings)
         }
         _stack.value = listOf(base)
+    }
+
+    /**
+     * Plays over Home what a link from outside the app asked for. It is a new player even if the same
+     * title is already up: that one was paused when the app was left.
+     */
+    fun playFromLink(url: String, label: String, resume: ResumeItem?) {
+        selectSection(MenuItem.HOME)
+        push(Screen.Player(url, label, resume, request = ++linkRequests))
     }
 
     fun openGenre(kind: Kind, id: Int, name: String) = push(Screen.Genre(kind, id, name))
