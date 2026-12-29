@@ -35,6 +35,7 @@ import com.nickesh.streamapp.home.NavHeight
 import com.nickesh.streamapp.home.TopMenu
 import com.nickesh.streamapp.live.LiveLoadViewModel
 import com.nickesh.streamapp.live.Loaded
+import com.nickesh.streamapp.refresh.RefreshState
 import com.nickesh.streamapp.ui.PillButton
 import com.nickesh.streamapp.ui.theme.Tokens
 import okhttp3.OkHttpClient
@@ -47,7 +48,8 @@ fun SettingsScreen(
     http: OkHttpClient,
     regions: LiveLoadViewModel<List<Region>>,
     onSelect: (MenuItem) -> Unit,
-    onRefreshAll: () -> Unit,
+    refreshState: RefreshState,
+    onUpdateLibrary: () -> Unit,
 ) {
     val config by Config.flow.collectAsStateWithLifecycle()
     val menuFocus = remember { FocusRequester() }
@@ -77,8 +79,8 @@ fun SettingsScreen(
                 onSave = Config::update,
                 modifier = Modifier.width(FormWidth),
                 onUp = { menuFocus.requestFocus() },
-                onRefreshAll = onRefreshAll,
             )
+            LibrarySection(refreshState, onUpdateLibrary, Modifier.width(FormWidth))
             LiveRegions(config, regions, Modifier.width(FormWidth))
         }
         CompanionCard(
@@ -93,6 +95,21 @@ fun SettingsScreen(
             onFocused = {},
             onDown = { firstField.requestFocus() },
         )
+    }
+}
+
+/** Fetches the provider's library again, leaving what the user has saved. */
+@Composable
+private fun LibrarySection(state: RefreshState, onUpdate: () -> Unit, modifier: Modifier) {
+    Column(modifier.padding(top = 13.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+        Section("Library")
+        Text(
+            "Fetches the latest movies, series and channels from your provider. " +
+                "Your watch history and favourites are kept.",
+            color = Tokens.TextSecondary,
+            fontSize = 18.sp,
+        )
+        PillButton(updateLibraryLabel(state), onClick = onUpdate)
     }
 }
 

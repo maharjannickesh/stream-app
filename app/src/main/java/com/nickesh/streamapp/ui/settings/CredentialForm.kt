@@ -66,7 +66,6 @@ private enum class FieldType { URL, TEXT, PASSWORD, KEY }
 /**
  * The credential fields with Save and Test connection. Edits are kept here until Save; a new
  * [saved] (from wherever it was written) replaces them. [onUp] is where Up from the top row goes.
- * [onRefreshAll], where given, adds a button that fetches all content again.
  */
 @Composable
 internal fun CredentialForm(
@@ -78,7 +77,6 @@ internal fun CredentialForm(
     onSave: (AppConfig) -> Unit,
     modifier: Modifier = Modifier,
     onUp: (() -> Unit)? = null,
-    onRefreshAll: (() -> Unit)? = null,
 ) {
     // Choosing live regions, which is done outside the form, must not drop unsaved edits.
     var draft by remember(saved.copy(liveRegions = emptyList())) { mutableStateOf(saved) }
@@ -141,7 +139,6 @@ internal fun CredentialForm(
                 status = ConnectionResult(true, "Testing…")
                 testing = scope.launch { status = testConnection(http, draft.normalized()) }
             }
-            onRefreshAll?.let { PillButton("Refresh all content", onClick = it) }
             status?.let {
                 Text(
                     it.message,

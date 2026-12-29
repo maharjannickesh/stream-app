@@ -73,6 +73,7 @@ import com.nickesh.streamapp.nav.Navigator
 import com.nickesh.streamapp.nav.Screen
 import com.nickesh.streamapp.nav.sectionOf
 import com.nickesh.streamapp.player.PlayerScreen
+import com.nickesh.streamapp.refresh.RefreshState
 import com.nickesh.streamapp.services.CategoryScreen
 import com.nickesh.streamapp.services.CategoryViewModel
 import com.nickesh.streamapp.services.GenreGridScreen
@@ -264,7 +265,8 @@ class MainActivity : ComponentActivity() {
                     http,
                     regions = countriesViewModel(remember { LiveCatalog.invalidations }),
                     onSelect = navigator::selectSection,
-                    onRefreshAll = ::refreshAllContent,
+                    refreshState = RefreshState.Idle,
+                    onUpdateLibrary = {},
                 )
                 Screen.Setup -> SetupScreen(http)
                 is Screen.Title -> key(stateKey(top)) {

@@ -1,6 +1,7 @@
 package com.nickesh.streamapp.ui.settings
 
 import com.nickesh.streamapp.config.AppConfig
+import com.nickesh.streamapp.refresh.RefreshState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -111,5 +112,13 @@ class SettingsLogicTest {
         assertEquals("en", nextLanguage("zh"))
         assertEquals("en", nextLanguage("xx"))
         assertEquals("French", languageName("fr"))
+    }
+
+    @Test
+    fun updateLibraryLabel_followsState() {
+        assertEquals("Update library", updateLibraryLabel(RefreshState.Idle))
+        assertEquals("Refreshing…", updateLibraryLabel(RefreshState.Refreshing))
+        assertEquals("Update library", updateLibraryLabel(RefreshState.Done(1L)))
+        assertEquals("Update library", updateLibraryLabel(RefreshState.Failed))
     }
 }

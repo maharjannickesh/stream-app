@@ -2,6 +2,7 @@ package com.nickesh.streamapp.ui.settings
 
 import com.nickesh.streamapp.config.AppConfig
 import com.nickesh.streamapp.data.DEFAULT_LIVE_REGIONS
+import com.nickesh.streamapp.refresh.RefreshState
 import java.util.Locale
 
 internal val Languages = listOf("en", "es", "fr", "de", "it", "pt", "nl", "ar", "hi", "ne", "ja", "ko", "zh")
@@ -73,3 +74,7 @@ internal fun nextLanguage(code: String): String =
 
 internal fun languageName(code: String): String =
     Locale.forLanguageTag(code).getDisplayLanguage(Locale.ENGLISH).ifEmpty { code }
+
+/** The Library button's label, which shows that a run is under way. */
+internal fun updateLibraryLabel(state: RefreshState): String =
+    if (state == RefreshState.Refreshing) "Refreshing…" else "Update library"
