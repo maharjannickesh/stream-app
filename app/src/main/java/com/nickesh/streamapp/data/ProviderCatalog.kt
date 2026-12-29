@@ -12,10 +12,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.json.encodeToStream
 
-private const val MAX_AGE_MS = 24 * 60 * 60 * 1000L
 private const val CACHE_FILE = "provider_catalog.json"
 
-/** Everything the provider carries, movies then series, cached on disk for a day. */
+/** Everything the provider carries, movies then series, cached on disk. */
 @OptIn(ExperimentalSerializationApi::class)
 class ProviderCatalog(
     private val client: XtreamClient,
@@ -27,8 +26,14 @@ class ProviderCatalog(
     // A catalog made before a clear belongs to the old account and must not write again.
     private val generation = synchronized(diskLock) { clears }
 
+    /** The cached catalog however old it is; fetches only when there is no readable cache. */
     suspend fun entries(): List<ProviderEntry> = lock.withLock {
-        withContext(Dispatchers.IO) { read() ?: fetch() }
+        withContext(Dispatchers.IO) { readCached()?.entries ?: fetch() }
+    }
+
+    /** How long ago the cache was fetched, or null when there is no readable cache. */
+    suspend fun ageMs(): Long? = lock.withLock {
+        withContext(Dispatchers.IO) { readCached()?.let { now() - it.fetchedAt } }
     }
 
     /** Fetches whatever the cache's age. A failure is thrown and leaves the cache as it was. */
@@ -39,17 +44,15 @@ class ProviderCatalog(
     private suspend fun fetch(): List<ProviderEntry> =
         (client.vodStreams() + client.seriesList()).also(::write)
 
-    /** Null when there is no cache, it cannot be read, or it has expired. */
-    private fun read(): List<ProviderEntry>? {
-        val cached = try {
+    /** Null when there is no cache or it cannot be read. */
+    private fun readCached(): Cached? =
+        try {
             file.inputStream().buffered().use { Json.decodeFromStream<Cached>(it) }
         } catch (_: IOException) {
-            return null
+            null
         } catch (_: IllegalArgumentException) { // includes SerializationException
-            return null
+            null
         }
-        return cached.entries.takeIf { now() - cached.fetchedAt in 0..MAX_AGE_MS }
-    }
 
     /** Failing to cache is not failing to load, so a write error is dropped. */
     private fun write(entries: List<ProviderEntry>) {
@@ -72,6 +75,9 @@ class ProviderCatalog(
     private data class Cached(val fetchedAt: Long, val entries: List<ProviderEntry>)
 
     companion object {
+        /** A cache older than this is stale: still served, but due a [refresh]. */
+        const val MAX_AGE_MS = 24 * 60 * 60 * 1000L
+
         // Shared by every instance: the one clearing is not the one still fetching.
         private val diskLock = Any()
         private var clears = 0

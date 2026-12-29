@@ -229,7 +229,7 @@ class XtreamClientTest {
     }
 
     @Test
-    fun catalog_usesCacheWithin24h_andRefetchesAfter() = runTest {
+    fun catalog_servesCacheAtAnyAge_andOnlyRefreshRefetches() = runTest {
         serveLists()
         var time = 1_000_000L
         val catalog = ProviderCatalog(client, cacheDir) { time }
@@ -245,6 +245,9 @@ class XtreamClientTest {
 
         time += 24 * HOUR
         assertEquals(first, catalog.entries())
+        assertEquals(2, server.requestCount)
+
+        assertEquals(first, catalog.refresh())
         assertEquals(4, server.requestCount)
     }
 

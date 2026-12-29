@@ -12,6 +12,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -52,7 +53,9 @@ class ProviderCatalogTest {
         cacheDir.deleteRecursively()
     }
 
-    private fun catalog() = ProviderCatalog(client, cacheDir) { 1_000L }
+    private var clock = 1_000L
+
+    private fun catalog() = ProviderCatalog(client, cacheDir) { clock }
 
     private fun List<ProviderEntry>.ids() = map { it.id }
 
@@ -112,5 +115,47 @@ class ProviderCatalogTest {
 
         catalog().entries()
         assertTrue(file.exists())
+    }
+
+    @Test
+    fun entries_returnsStaleCache_withoutFetching() = runTest {
+        catalog().entries()
+        val requests = server.requestCount
+        clock += 25 * 60 * 60 * 1000L
+        failing = true
+
+        assertEquals(listOf(1), catalog().entries().ids())
+        assertEquals(requests, server.requestCount)
+    }
+
+    @Test
+    fun entries_fetchesWhenNoCache() = runTest {
+        assertFalse(file.exists())
+
+        assertEquals(listOf(1), catalog().entries().ids())
+        assertEquals(2, server.requestCount)
+        assertTrue(file.exists())
+    }
+
+    @Test
+    fun ageMs_isNullWithoutCache_andReflectsFetchedAt() = runTest {
+        val catalog = catalog()
+        assertNull(catalog.ageMs())
+        assertEquals(0, server.requestCount)
+
+        catalog.entries()
+        clock += 5_000L
+
+        assertEquals(5_000L, catalog.ageMs())
+    }
+
+    @Test
+    fun refresh_alwaysFetches_evenWithFreshCache() = runTest {
+        val catalog = catalog()
+        catalog.entries()
+        movieId = 2
+
+        assertEquals(listOf(2), catalog.refresh().ids())
+        assertEquals(4, server.requestCount)
     }
 }
