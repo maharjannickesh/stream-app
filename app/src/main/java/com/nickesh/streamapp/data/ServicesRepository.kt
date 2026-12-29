@@ -3,6 +3,11 @@ package com.nickesh.streamapp.data
 import java.util.logging.Logger
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 private const val MAX_HERO = 6
@@ -58,15 +63,20 @@ class ServicesRepository(
     private val entriesProvider: suspend () -> List<ProviderEntry>,
     private val railsFor: (Kind) -> List<Pair<Int, String>> = ::defaultRails,
 ) {
+    private val matcherLock = Mutex()
+    private var cachedMatcher: CatalogMatcher? = null
 
     suspend fun categoryHome(kind: Kind): CategoryHome {
         val matcher = matcher() ?: return CategoryHome(emptyList(), emptyList())
-        val hero = attempt { matcher.playable(source.trending(kind)).take(MAX_HERO) }.orEmpty()
-        val rails = railsFor(kind).mapNotNull { (id, name) ->
-            val titles = matcher.rail(kind, id)
-            if (titles.isEmpty()) null else GenreRail(id, name, titles)
+        return coroutineScope {
+            val hero = async {
+                attempt { matcher.playable(source.trending(kind)).take(MAX_HERO) }.orEmpty()
+            }
+            val rails = railsFor(kind).map { (id, name) ->
+                async { GenreRail(id, name, matcher.rail(kind, id)) }
+            }
+            CategoryHome(hero.await(), rails.awaitAll().filter { it.titles.isNotEmpty() })
         }
-        return CategoryHome(hero, rails)
     }
 
     suspend fun genrePage(
@@ -101,16 +111,23 @@ class ServicesRepository(
         return matcher.playable(result.titles) to result.hasMore
     }
 
-    /** Null when the provider's catalog cannot be had. */
-    private suspend fun matcher(): CatalogMatcher? = attempt {
-        val entries = entriesProvider()
-        // Indexing tens of thousands of entries is too slow for the caller's thread.
-        withContext(Dispatchers.Default) { CatalogMatcher(entries) }
+    /**
+     * Built once and kept, since reading and indexing the catalog takes seconds on a TV. Null when
+     * the catalog cannot be had, which is not kept, so the next call tries again.
+     */
+    private suspend fun matcher(): CatalogMatcher? = matcherLock.withLock {
+        cachedMatcher ?: attempt {
+            val entries = entriesProvider()
+            // Indexing tens of thousands of entries is too slow for the caller's thread.
+            withContext(Dispatchers.Default) { CatalogMatcher(entries) }
+        }?.also { cachedMatcher = it }
     }
 
-    private fun CatalogMatcher.playable(titles: List<TitleSummary>): List<PlayableTitle> =
-        titles.distinctBy { it.kind to it.tmdbId }.mapNotNull { title ->
-            match(title).takeIf { it.isNotEmpty() }?.let { PlayableTitle(title, it) }
+    private suspend fun CatalogMatcher.playable(titles: List<TitleSummary>): List<PlayableTitle> =
+        withContext(Dispatchers.Default) {
+            titles.distinctBy { it.kind to it.tmdbId }.mapNotNull { title ->
+                match(title).takeIf { it.isNotEmpty() }?.let { PlayableTitle(title, it) }
+            }
         }
 
     /** Null if [block] failed in any way. Cancellation is not a failure and passes through. */

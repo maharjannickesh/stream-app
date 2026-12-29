@@ -5,6 +5,11 @@ import java.util.logging.Handler
 import java.util.logging.LogRecord
 import java.util.logging.Logger
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -15,6 +20,7 @@ import org.junit.Test
 private const val MATCHING = 1
 private const val UNMATCHED = 2
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class ServicesRepositoryTest {
 
     private fun title(id: Int, kind: Kind = Kind.MOVIE) =
@@ -201,6 +207,85 @@ class ServicesRepositoryTest {
         assertEquals(emptyList<PlayableTitle>() to false, repo.search(Kind.MOVIE, "", 1))
         assertEquals(emptyList<PlayableTitle>() to false, repo.search(Kind.MOVIE, "  \n ", 1))
         assertTrue(source.searched.isEmpty())
+    }
+
+    @Test
+    fun `series titles match the provider's series only`() = runTest {
+        val source = FakeSource(
+            onTrending = { kind -> listOf(title(1, kind), title(2, kind)) },
+            onSearch = { _, page -> TitlePage(listOf(title(1, Kind.SERIES)), page, 1) },
+        )
+        val repo = ServicesRepository(
+            source,
+            { listOf(entry(1, Kind.SERIES), entry(2, Kind.MOVIE)) },
+            { emptyList() },
+        )
+
+        val hero = repo.categoryHome(Kind.SERIES).hero
+        val (found, _) = repo.search(Kind.SERIES, "t", 1)
+
+        assertEquals(listOf(1), hero.ids())
+        assertEquals(listOf(entry(1, Kind.SERIES)), hero.single().sources)
+        assertEquals(listOf(1), found.ids())
+    }
+
+    @Test
+    fun `the catalog is read once however many calls need it`() = runTest {
+        var reads = 0
+        val source = FakeSource(onDiscover = { _, page -> page(listOf(MATCHING), page) })
+        val repo = ServicesRepository(
+            source,
+            {
+                reads++
+                delay(100)
+                listOf(entry(MATCHING))
+            },
+            { listOf(10 to "Ten") },
+        )
+
+        listOf(
+            async { repo.categoryHome(Kind.MOVIE) },
+            async { repo.genrePage(Kind.MOVIE, 10, 1) },
+            async { repo.search(Kind.MOVIE, "a", 1) },
+        ).awaitAll()
+        repo.genrePage(Kind.MOVIE, 10, 2)
+        repo.search(Kind.MOVIE, "b", 1)
+
+        assertEquals(1, reads)
+    }
+
+    @Test
+    fun `a failed catalog read is tried again`() = runTest {
+        var reads = 0
+        val source = FakeSource(onDiscover = { _, page -> page(listOf(MATCHING), page) })
+        val repo = ServicesRepository(
+            source,
+            { if (++reads == 1) throw IOException("no") else listOf(entry(MATCHING)) },
+        )
+
+        val (first, _) = repo.genrePage(Kind.MOVIE, 10, 1)
+        val (second, _) = repo.genrePage(Kind.MOVIE, 10, 1)
+
+        assertTrue(first.isEmpty())
+        assertEquals(listOf(MATCHING), second.ids())
+    }
+
+    @Test
+    fun `rails load together and keep their order`() = runTest {
+        val source = object : TitleSource {
+            override suspend fun trending(kind: Kind) = emptyList<TitleSummary>()
+            override suspend fun discover(kind: Kind, genreId: Int, page: Int): TitlePage {
+                delay(genreId.toLong())
+                return page(listOf(MATCHING), page)
+            }
+            override suspend fun search(kind: Kind, query: String, page: Int) = page(emptyList())
+        }
+
+        val home = repo(source, rails = listOf(300 to "Slow", 100 to "Fast"))
+            .categoryHome(Kind.MOVIE)
+
+        assertEquals(listOf(300, 100), home.rails.map { it.id })
+        assertEquals(300L, currentTime)
     }
 
     @Test
