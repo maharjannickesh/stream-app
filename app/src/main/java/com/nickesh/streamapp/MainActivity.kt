@@ -33,6 +33,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.nickesh.streamapp.config.AppConfig
 import com.nickesh.streamapp.config.Config
+import com.nickesh.streamapp.data.BrowseCache
 import com.nickesh.streamapp.data.Channel
 import com.nickesh.streamapp.data.HomeCache
 import com.nickesh.streamapp.data.HomeRepository
@@ -129,6 +130,7 @@ class MainActivity : ComponentActivity() {
             refreshEntries = { cat.refresh() },
         )
     }
+    private val browseCache by lazy { BrowseCache(applicationContext.cacheDir) }
     private val liveCatalog by lazy { LiveCatalog(xtream, applicationContext.cacheDir) }
     private val liveRepo by lazy {
         // Locals, as above.
@@ -180,7 +182,8 @@ class MainActivity : ComponentActivity() {
     private fun rebuild(new: AppConfig) {
         if (accountChanged(config, new)) {
             // Titles and stream ids from the old account would not play on the new one.
-            val stale = mutableListOf("home_content.json")
+            val stale =
+                mutableListOf("home_content.json", "browse_movie.json", "browse_series.json")
             // Another server numbers its streams differently; the same one keeps progress.
             if (serverChanged(config, new)) stale += "resume.json"
             stale.forEach { File(applicationContext.cacheDir, it).delete() }
@@ -365,7 +368,9 @@ class MainActivity : ComponentActivity() {
             val resolver = applicationContext.contentResolver
             CategoryViewModel(
                 kind,
-                load = services::categoryHome,
+                cache = browseCache,
+                stream = services::categoryHomeStream,
+                refreshHome = services::refresh,
                 loadDetails = tmdb::details,
                 reduceMotion = {
                     Settings.Global.getFloat(
