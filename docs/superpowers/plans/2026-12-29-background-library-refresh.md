@@ -142,17 +142,18 @@ suspend fun rebuild(entries: List<ProviderEntry>) {
 
 **Interfaces:**
 - Consumes: `RefreshState` (Task 3).
-- Produces: `fun updateLibraryLabel(state: RefreshState): String` (= "Refreshing…" when `Refreshing`, else "Update library"); `fun updateLibraryEnabled(state: RefreshState): Boolean` (= `state !is Refreshing`). `SettingsScreen(..., refreshState: RefreshState, onUpdateLibrary: () -> Unit)` replacing the old `onRefreshAll`. `CredentialForm` loses its `onRefreshAll` parameter and the "Refresh all content" pill.
+- Produces: `fun updateLibraryLabel(state: RefreshState): String` (= "Refreshing…" when `Refreshing`, else "Update library"). `SettingsScreen(..., refreshState: RefreshState, onUpdateLibrary: () -> Unit)` replacing the old `onRefreshAll`. `CredentialForm` loses its `onRefreshAll` parameter and the "Refresh all content" pill.
+- NOTE (pre-flight ruling): `PillButton` has no `enabled` param — do NOT add one. The coordinator is single-flight, so a tap while refreshing is a harmless no-op; only the label changes.
 
 - [ ] **Step 1: Write failing tests**
 
 ```kotlin
-@Test fun updateLibraryLabel_and_enabled_followState() // Idle→"Update library"/true; Refreshing→"Refreshing…"/false; Done→"Update library"/true; Failed→"Update library"/true
+@Test fun updateLibraryLabel_followsState() // Idle→"Update library"; Refreshing→"Refreshing…"; Done→"Update library"; Failed→"Update library"
 ```
 
-- [ ] **Step 2: Run tests, verify fail** — Run: `--tests "com.nickesh.streamapp.ui.settings.SettingsLogicTest"` — Expected: FAIL (fns unresolved).
+- [ ] **Step 2: Run tests, verify fail** — Run: `--tests "com.nickesh.streamapp.ui.settings.SettingsLogicTest"` — Expected: FAIL (fn unresolved).
 
-- [ ] **Step 3: Implement** — add the two pure fns. In `SettingsScreen` add a `LibrarySection` composable below `LiveRegions` (or above it): `Section("Library")` + a `Text` ("Fetches the latest movies, series and channels from your provider. Your watch history and favourites are kept.", `Tokens.TextSecondary`) + a `PillButton(updateLibraryLabel(refreshState), enabled = updateLibraryEnabled(refreshState), onClick = onUpdateLibrary)`. Change `SettingsScreen` signature to take `refreshState` + `onUpdateLibrary`, drop `onRefreshAll`. In `CredentialForm` delete the `onRefreshAll` param (and its KDoc lines) and the `onRefreshAll?.let { PillButton("Refresh all content", …) }` line.
+- [ ] **Step 3: Implement** — add the pure `updateLibraryLabel` fn. In `SettingsScreen` add a `LibrarySection` composable below `LiveRegions` (or above it): `Section("Library")` + a `Text` ("Fetches the latest movies, series and channels from your provider. Your watch history and favourites are kept.", `Tokens.TextSecondary`) + a `PillButton(updateLibraryLabel(refreshState), onClick = onUpdateLibrary)` (no `enabled` — single-flight coordinator makes a mid-refresh tap a no-op). Change `SettingsScreen` signature to take `refreshState` + `onUpdateLibrary`, drop `onRefreshAll`. In `CredentialForm` delete the `onRefreshAll` param (and its KDoc lines) and the `onRefreshAll?.let { PillButton("Refresh all content", …) }` line.
 
 - [ ] **Step 4: Keep the tree compiling + run tests** — In this task also update MainActivity's single `SettingsScreen(...)` call to the new signature with a TEMPORARY placeholder: `refreshState = RefreshState.Idle, onUpdateLibrary = {}` (and drop `onRefreshAll = ::refreshAllContent`). `refreshAllContent()` stays defined for now (Task 5 replaces its body and the placeholder with the real `refreshVm`). Run `--tests "…SettingsLogicTest"` (PASS) and `:app:assembleDebug` (compiles). This keeps every commit green; Task 5 swaps the placeholder for the real coordinator wiring.
 
