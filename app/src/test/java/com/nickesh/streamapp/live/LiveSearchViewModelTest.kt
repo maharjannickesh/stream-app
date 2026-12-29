@@ -3,11 +3,15 @@ package com.nickesh.streamapp.live
 import com.nickesh.streamapp.data.Channel
 import com.nickesh.streamapp.data.Scope
 import java.io.IOException
+import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -79,7 +83,7 @@ class LiveSearchViewModelTest {
     }
 
     @Test
-    fun typingWaitsForTheDebounceAndLoadsTheIndexOnce() = runTest(dispatcher) {
+    fun typingWaitsForTheDebounceAndAsksOnce() = runTest(dispatcher) {
         val vm = viewModel()
         listOf("s", "sk", "sky").forEach {
             vm.onQuery(it)
@@ -92,11 +96,12 @@ class LiveSearchViewModelTest {
         vm.onQuery("bbc")
         advanceUntilIdle()
         assertEquals(listOf(2), vm.ids)
-        assertEquals(listOf(Scope.REGIONS), asked)
+        // Asked again: a finished index is not kept here.
+        assertEquals(listOf(Scope.REGIONS, Scope.REGIONS), asked)
     }
 
     @Test
-    fun allCountriesLoadsOnceAndSearchesTheWiderIndex() = runTest(dispatcher) {
+    fun allCountriesSearchesTheWiderIndex() = runTest(dispatcher) {
         val wide = CompletableDeferred<Unit>()
         val vm = viewModel { scope ->
             if (scope == Scope.ALL) wide.await()
@@ -123,7 +128,25 @@ class LiveSearchViewModelTest {
         vm.setScope(Scope.ALL)
         advanceUntilIdle()
         assertEquals(listOf(1, 3, 4), vm.ids)
-        assertEquals(listOf(Scope.REGIONS, Scope.ALL), asked)
+        // Setting the scope it already has asks for nothing.
+        assertEquals(listOf(Scope.REGIONS, Scope.ALL, Scope.REGIONS, Scope.ALL), asked)
+    }
+
+    @Test
+    fun allCountriesIsNotAskedForWithoutAQuery() = runTest(dispatcher) {
+        val vm = viewModel()
+        vm.setScope(Scope.ALL)
+        advanceUntilIdle()
+        assertTrue(asked.isEmpty())
+        assertFalse(vm.state.value.loading)
+
+        vm.onQuery("sky")
+        advanceUntilIdle()
+        vm.onQuery("")
+        vm.setScope(Scope.REGIONS)
+        vm.setScope(Scope.ALL)
+        advanceUntilIdle()
+        assertEquals(listOf(Scope.ALL), asked)
     }
 
     @Test
@@ -134,12 +157,11 @@ class LiveSearchViewModelTest {
             indexOf(scope)
         }
         vm.setScope(Scope.ALL)
-        runCurrent()
         vm.onQuery("s")
         advanceTimeBy(500)
         vm.onQuery("")
         runCurrent()
-        assertTrue(vm.state.value.loading)
+        assertFalse(vm.state.value.loading)
         vm.onQuery("sky")
         advanceTimeBy(500)
 
@@ -197,29 +219,77 @@ class LiveSearchViewModelTest {
         assertEquals(listOf(1, 3), vm.ids)
     }
 
+    /** Holds what it is given until the test runs it, in whatever order it likes. */
+    private class Held : CoroutineDispatcher() {
+        val blocks = mutableListOf<Runnable>()
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            blocks += block
+        }
+    }
+
     @Test
     fun anOlderQueryCannotOverwriteANewerOne() = runTest(dispatcher) {
-        val gate = CompletableDeferred<Unit>()
-        val vm = viewModel { scope ->
-            gate.await()
-            indexOf(scope)
+        val held = Held()
+        val vm = LiveSearchViewModel(index = ::indexOf, debounceMs = 180, compute = held)
+        val seen = mutableListOf<List<Int>>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.state.collect { state -> seen += state.channels.map { it.streamId } }
         }
         vm.onQuery("sky")
         advanceUntilIdle()
         vm.onQuery("bbc")
         advanceUntilIdle()
-        gate.complete(Unit)
+        assertEquals(2, held.blocks.size)
+        seen.clear()
+
+        // The newer filter finishes first, and the older one last.
+        held.blocks[1].run()
         advanceUntilIdle()
+        held.blocks[0].run()
+        advanceUntilIdle()
+
         assertEquals("bbc", vm.state.value.query)
         assertEquals(listOf(2), vm.ids)
-        assertEquals(listOf(Scope.REGIONS), asked)
+        assertFalse(listOf(1, 3) in seen)
     }
 
     @Test
-    fun cancellationIsNotAFailure() = runTest(dispatcher) {
-        val vm = viewModel { throw CancellationException("gone") }
+    fun aPartialIndexIsNotKept() = runTest(dispatcher) {
+        // As the repository does when some categories fail: a short list first, all of it later.
+        val vm = viewModel { if (asked.size == 1) mine.take(1) else mine }
+        vm.onQuery("sk")
+        advanceUntilIdle()
+        assertEquals(listOf(1), vm.ids)
         vm.onQuery("sky")
         advanceUntilIdle()
+        assertEquals(listOf(1, 3), vm.ids)
+    }
+
+    @Test
+    fun manyMatchesAreCutToTwoHundredWithTheDefaultRegionsFirst() = runTest(dispatcher) {
+        val many = (1..300).map { Channel(it, "Sky $it", null, null, "c", "DE", false) } +
+            channel(900, "Sky UK") + Channel(901, "Sky US", null, null, "c", "US", false)
+        val vm = viewModel { many }
+        vm.onQuery("sky")
+        advanceUntilIdle()
+        assertEquals(200, vm.ids.size)
+        assertEquals(listOf(901, 900, 1, 2), vm.ids.take(4))
+    }
+
+    @Test
+    fun aCancelledLoadIsNotAFailureAndDoesNotWedgeTheNextSearch() = runTest(dispatcher) {
+        val vm = viewModel {
+            if (asked.size == 1) throw CancellationException("gone")
+            mine
+        }
+        vm.onQuery("sk")
+        advanceUntilIdle()
         assertFalse(vm.state.value.failed)
+        assertFalse(vm.state.value.loading)
+
+        vm.onQuery("sky")
+        advanceUntilIdle()
+        assertEquals(listOf(1, 3), vm.ids)
+        assertFalse(vm.state.value.loading)
     }
 }

@@ -137,6 +137,7 @@ fun SearchBar(
     onUp: () -> Unit,
     onDown: () -> Unit,
     onMagnifierDown: () -> Unit,
+    placeholder: String = "Title",
 ) {
     val clearFocus = remember { FocusRequester() }
     val micFocus = remember { FocusRequester() }
@@ -215,6 +216,7 @@ fun SearchBar(
                 )
                 SearchField(
                     query = query,
+                    placeholder = placeholder,
                     modifier = Modifier.weight(1f).alpha(contentAlpha),
                     focusRequester = fieldFocus,
                     onQuery = onQuery,
@@ -298,6 +300,7 @@ private fun RowScope.BarIcon(
 @Composable
 private fun SearchField(
     query: String,
+    placeholder: String,
     modifier: Modifier,
     focusRequester: FocusRequester,
     onQuery: (String) -> Unit,
@@ -364,7 +367,7 @@ private fun SearchField(
                 contentAlignment = Alignment.CenterStart,
             ) {
                 if (field.text.isEmpty()) {
-                    Text("Title", color = Tokens.TextSecondary, fontSize = 26.sp)
+                    Text(placeholder, color = Tokens.TextSecondary, fontSize = 26.sp)
                 }
                 text()
             }

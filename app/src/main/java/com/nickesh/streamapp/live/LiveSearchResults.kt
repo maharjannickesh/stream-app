@@ -40,7 +40,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nickesh.streamapp.data.Channel
-import com.nickesh.streamapp.data.DEFAULT_LIVE_REGIONS
 import com.nickesh.streamapp.data.LiveNaming
 import com.nickesh.streamapp.data.RegionNames
 import com.nickesh.streamapp.data.Scope
@@ -169,14 +168,8 @@ private fun Results(
     onEnter: (() -> Unit) -> Unit,
     onInGrid: () -> Unit,
 ) {
-    // The default regions lead, then the rest by name.
-    val groups = remember(channels) {
-        channels.groupBy { it.region }.toList().sortedWith(
-            compareBy<Pair<String, List<Channel>>> { (region, _) ->
-                DEFAULT_LIVE_REGIONS.indexOf(region).takeIf { it >= 0 } ?: DEFAULT_LIVE_REGIONS.size
-            }.thenBy { (region, _) -> RegionNames.of(region) },
-        )
-    }
+    // Already in order, and capped, by the view model.
+    val groups = remember(channels) { channels.groupBy { it.region }.toList() }
     // Cards are counted across the groups. These are the rows they make, as indices.
     val rows = remember(groups) {
         var start = 0

@@ -267,6 +267,7 @@ fun LiveScreen(
                 // The scope chips are what is straight below the bar.
                 onDown = { chipFocus.requestFocus() },
                 onMagnifierDown = { enterContent[0]() },
+                placeholder = "Search channels",
             )
         }
 

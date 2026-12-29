@@ -3,6 +3,8 @@ package com.nickesh.streamapp.live
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nickesh.streamapp.data.Channel
+import com.nickesh.streamapp.data.DEFAULT_LIVE_REGIONS
+import com.nickesh.streamapp.data.RegionNames
 import com.nickesh.streamapp.data.Scope
 import java.util.logging.Logger
 import kotlin.coroutines.cancellation.CancellationException
@@ -21,6 +23,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+// More than anyone would scroll through, and few enough to lay out without a stutter.
+private const val MAX_RESULTS = 200
+
+/** [channels] are in the order shown: the default regions' first, then the rest by region name. */
 data class LiveSearchState(
     val query: String = "",
     val scope: Scope = Scope.REGIONS,
@@ -30,8 +36,9 @@ data class LiveSearchState(
 )
 
 /**
- * Channels whose name holds the typed text, out of [index] for the chosen scope. An index is asked
- * for only when first needed and kept from then on; the filtering is done in memory.
+ * The first [MAX_RESULTS] channels whose name holds the typed text, out of [index] for the chosen
+ * scope. No finished index is kept here: each search asks again, and [index] is what keeps a
+ * complete one and tries a partial one again.
  */
 class LiveSearchViewModel(
     private val index: suspend (Scope) -> List<Channel>,
@@ -42,27 +49,16 @@ class LiveSearchViewModel(
     private val _state = MutableStateFlow(LiveSearchState())
     val state: StateFlow<LiveSearchState> = _state.asStateFlow()
 
-    // Loaded and loading indexes; a failed one is dropped, so that it is asked for again. They run
-    // apart from the search, so that typing does not restart a load.
-    private val indexes = mutableMapOf<Scope, Deferred<List<Channel>?>>()
+    // Loads under way, shared by the searches that need them. They run apart from the search, so
+    // that typing does not restart one.
+    private val loading = mutableMapOf<Scope, Deferred<List<Channel>?>>()
     private var job: Job? = null
 
     fun onQuery(q: String) {
         val current = _state.value
+        _state.update { it.copy(query = q) }
         // The same search, though the text may differ by a space.
-        if (q.trim() == current.query.trim()) {
-            _state.update { it.copy(query = q) }
-            return
-        }
-        if (q.isBlank()) {
-            job?.cancel()
-            _state.update { it.copy(query = q, channels = emptyList(), loading = false, failed = false) }
-            // A load under way still has its indicator to show.
-            if (indexes[current.scope]?.isCompleted == false) search()
-        } else {
-            _state.update { it.copy(query = q) }
-            search(debounceMs)
-        }
+        if (q.trim() != current.query.trim()) search(debounceMs)
     }
 
     fun setScope(scope: Scope) {
@@ -80,30 +76,46 @@ class LiveSearchViewModel(
         job?.cancel()
         val scope = _state.value.scope
         val query = _state.value.query.trim()
-        // Loading from the first keystroke, so the wait does not read as "no matches".
-        _state.update {
-            it.copy(loading = query.isNotEmpty() || indexes[scope]?.isCompleted != true, failed = false)
+        // Nothing typed, so nothing to load: all countries is only fetched to be searched.
+        if (query.isEmpty()) {
+            _state.update { it.copy(channels = emptyList(), loading = false, failed = false) }
+            return
         }
+        // Loading from the first keystroke, so the wait does not read as "no matches".
+        _state.update { it.copy(loading = true, failed = false) }
         job = viewModelScope.launch {
             delay(wait)
-            val channels = indexFor(scope).await()
+            val channels = try {
+                load(scope).await()
+            } catch (e: CancellationException) {
+                // Either this search was replaced, or the load itself was called off.
+                ensureActive()
+                _state.update { it.copy(loading = false) }
+                return@launch
+            }
             if (channels == null) {
                 _state.update { it.copy(channels = emptyList(), loading = false, failed = true) }
                 return@launch
             }
-            val found = if (query.isEmpty()) {
-                emptyList()
-            } else {
-                withContext(compute) { channels.filter { it.name.contains(query, ignoreCase = true) } }
-            }
-            // A newer search may have taken over while this one could not be interrupted.
-            ensureActive()
+            // A replaced search does not come back from this.
+            val found = withContext(compute) { matches(channels, query) }
             _state.update { it.copy(channels = found, loading = false) }
         }
     }
 
-    private fun indexFor(scope: Scope): Deferred<List<Channel>?> =
-        indexes[scope] ?: viewModelScope.async(start = CoroutineStart.LAZY) {
+    private fun matches(channels: List<Channel>, query: String): List<Channel> =
+        channels.filter { it.name.contains(query, ignoreCase = true) }
+            .sortedWith(
+                compareBy<Channel> {
+                    DEFAULT_LIVE_REGIONS.indexOf(it.region).takeIf { at -> at >= 0 }
+                        ?: DEFAULT_LIVE_REGIONS.size
+                }.thenBy { RegionNames.of(it.region) },
+            )
+            .take(MAX_RESULTS)
+
+    private fun load(scope: Scope): Deferred<List<Channel>?> {
+        loading[scope]?.let { return it }
+        val load = viewModelScope.async(start = CoroutineStart.LAZY) {
             try {
                 index(scope)
             } catch (e: CancellationException) {
@@ -112,8 +124,12 @@ class LiveSearchViewModel(
                 // The class only: provider messages and URLs can carry the password.
                 Logger.getLogger(LiveSearchViewModel::class.java.name)
                     .warning("Channel index failed: ${e::class.simpleName}")
-                indexes.remove(scope)
                 null
             }
-        }.also { indexes[scope] = it }
+        }
+        loading[scope] = load
+        // However it ended: the next search asks again.
+        load.invokeOnCompletion { loading.remove(scope, load) }
+        return load
+    }
 }
