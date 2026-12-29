@@ -20,6 +20,9 @@ class BrowseCache(
     private val cacheDir: File,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
+    // A cache made before a clear belongs to the old account and must not write again.
+    private val generation = synchronized(diskLock) { clears }
+
     /** Null when there is no cache, it cannot be read, or it has expired. */
     fun read(kind: Kind): CategoryHome? {
         val cached = try {
@@ -37,17 +40,20 @@ class BrowseCache(
     fun write(kind: Kind, home: CategoryHome) {
         val file = file(kind)
         val temp = File(file.path + ".tmp")
-        try {
-            val cached = Cached(now(), home.mapImages(::shortenImage))
-            temp.outputStream().buffered().use { Json.encodeToStream(cached, it) }
-            // Renamed into place so a killed process never leaves half a cache.
-            if (!temp.renameTo(file)) temp.delete()
-        } catch (_: IOException) {
-            temp.delete()
+        synchronized(diskLock) {
+            if (generation != clears) return
+            try {
+                val cached = Cached(now(), home.mapImages(::shortenImage))
+                temp.outputStream().buffered().use { Json.encodeToStream(cached, it) }
+                // Renamed into place so a killed process never leaves half a cache.
+                if (!temp.renameTo(file)) temp.delete()
+            } catch (_: IOException) {
+                temp.delete()
+            }
         }
     }
 
-    private fun file(kind: Kind) = File(cacheDir, "browse_${kind.name.lowercase()}.json")
+    private fun file(kind: Kind) = File(cacheDir, fileName(kind))
 
     private fun CategoryHome.mapImages(transform: (String?) -> String?): CategoryHome {
         fun PlayableTitle.mapped() = copy(
@@ -64,4 +70,24 @@ class BrowseCache(
 
     @Serializable
     private data class Cached(val builtAt: Long, val home: CategoryHome)
+
+    companion object {
+        // Shared by every instance: the one clearing is not the one still writing.
+        private val diskLock = Any()
+        private var clears = 0
+
+        private fun fileName(kind: Kind) = "browse_${kind.name.lowercase()}.json"
+
+        /**
+         * Deletes both sections' caches, for when the account changes. Caches made before this
+         * still read but no longer write.
+         */
+        fun clear(cacheDir: File) = synchronized(diskLock) {
+            clears++
+            val names = Kind.entries.map(::fileName)
+            cacheDir.listFiles().orEmpty()
+                .filter { file -> names.any { file.name.startsWith(it) } }
+                .forEach { it.delete() }
+        }
+    }
 }

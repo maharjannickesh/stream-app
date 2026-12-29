@@ -100,4 +100,31 @@ class BrowseCacheTest {
         assertNull(read.posterUrl)
         assertNull(read.backdropUrl)
     }
+
+    @Test
+    fun clear_deletesEveryBrowseFile_andNothingElse() {
+        cache.write(Kind.MOVIE, home(Kind.MOVIE, 1))
+        cache.write(Kind.SERIES, home(Kind.SERIES, 100))
+        val leftover = File(cacheDir, "browse_movie.json.tmp").apply { writeText("{") }
+        val other = File(cacheDir, "resume.json").apply { writeText("[]") }
+
+        BrowseCache.clear(cacheDir)
+
+        assertFalse(File(cacheDir, "browse_movie.json").exists())
+        assertFalse(File(cacheDir, "browse_series.json").exists())
+        assertFalse(leftover.exists())
+        assertTrue(other.exists())
+    }
+
+    @Test
+    fun cacheMadeBeforeAClear_writesNothing_butOneMadeAfterDoes() {
+        BrowseCache.clear(cacheDir)
+
+        cache.write(Kind.MOVIE, home(Kind.MOVIE, 1))
+
+        assertEquals(emptyList<String>(), cacheDir.list()!!.toList())
+        val next = BrowseCache(cacheDir) { time }
+        next.write(Kind.MOVIE, home(Kind.MOVIE, 1))
+        assertEquals(home(Kind.MOVIE, 1), next.read(Kind.MOVIE))
+    }
 }

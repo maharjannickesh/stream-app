@@ -182,14 +182,14 @@ class MainActivity : ComponentActivity() {
     private fun rebuild(new: AppConfig) {
         if (accountChanged(config, new)) {
             // Titles and stream ids from the old account would not play on the new one.
-            val stale =
-                mutableListOf("home_content.json", "browse_movie.json", "browse_series.json")
+            val stale = mutableListOf("home_content.json")
             // Another server numbers its streams differently; the same one keeps progress.
             if (serverChanged(config, new)) stale += "resume.json"
             stale.forEach { File(applicationContext.cacheDir, it).delete() }
             // These also stop a fetch still in flight from writing the old account's lists back.
             ProviderCatalog.clear(applicationContext.cacheDir)
             LiveCatalog.clear(applicationContext.cacheDir)
+            BrowseCache.clear(applicationContext.cacheDir)
         }
         // recreate() alone would keep the view models, and the old clients inside them.
         viewModelStore.clear()
