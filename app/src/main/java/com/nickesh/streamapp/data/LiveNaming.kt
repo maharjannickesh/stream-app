@@ -7,9 +7,12 @@ val DEFAULT_LIVE_REGIONS = listOf("US", "UK", "NEPAL")
 object LiveNaming {
     private val prefixed = Regex("""^\s*([^|:]{1,12}?)\s*[|:]\s*(.*)$""")
 
-    // Superscript digits and modifier letters, plus the bullets used as ornaments.
-    private val decoration =
-        Regex("""[\u00B2\u00B3\u00B9\u02B0-\u02FF\u1D2C-\u1D6A\u1D9B-\u1DBF\u2070-\u209F\u2C7C\u2C7D☼◉●•]""")
+    // Superscript digits and modifier letters, the symbols used as ornaments, and the invisible
+    // variation selectors that trail emoji.
+    private val decoration = Regex(
+        """[\u00B2\u00B3\u00B9\u02B0-\u02FF\u1D2C-\u1D6A\u1D9B-\u1DBF\u2070-\u209F\u2C7C\u2C7D""" +
+            """☼◉●•▶▼⚽⎋\uFE00-\uFE0F\x{E0100}-\x{E01EF}]""",
+    )
     private val codecWords = Regex(
         """(?<![\p{L}\p{N}])(?:HD|RAW|HEVC|FHD|UHD|4K|8K|VIP|60FPS)(?![\p{L}\p{N}])""",
         RegexOption.IGNORE_CASE,
@@ -23,7 +26,10 @@ object LiveNaming {
 
     // In this order: the first bucket with a keyword in the name wins.
     private val contentTypes = listOf(
-        "Sports" to "sport|football|nfl|nba|espn|ufc|racing",
+        // Short league names count only as whole words, except in a pay-per-view name.
+        "Sports" to "sport|football|soccer|golf|tennis|rugby|formula 1|uefa|ncaa|espn|ufc|racing|" +
+            """\b(?:f1|mls|nhl|mlb|nfl|nba)\b|""" +
+            "^(?=.*ppv).*(?:mls|nhl|mlb|nfl|nba|league)",
         "News" to "news",
         "Kids" to "kids|cartoon|disney jr|nick",
         "Documentary" to "document|discovery|history|nat geo|geographic",
@@ -33,7 +39,7 @@ object LiveNaming {
     ).map { (type, keywords) -> type to Regex(keywords, RegexOption.IGNORE_CASE) }
 
     private val flags = mapOf(
-        "US" to "🇺🇸", "UK" to "🇬🇧", "NEPAL" to "🇳🇵", "AR" to "🇦🇷", "ES" to "🇪🇸",
+        "US" to "🇺🇸", "UK" to "🇬🇧", "NEPAL" to "🇳🇵", "ES" to "🇪🇸",
         "DE" to "🇩🇪", "FR" to "🇫🇷", "CA" to "🇨🇦", "NL" to "🇳🇱", "SE" to "🇸🇪",
         "IT" to "🇮🇹", "TR" to "🇹🇷", "PL" to "🇵🇱",
     )
@@ -62,9 +68,13 @@ object LiveNaming {
         contentTypes.firstOrNull { (_, keywords) -> keywords.containsMatchIn(cleanRest) }?.first
             ?: "General"
 
-    /** A heading row in a channel list ("##### NEPAL #####"), not a channel. */
-    fun isSeparator(name: String): Boolean =
-        name.replace(separatorMarks, "").isEmpty() || name.trim().startsWith("#####")
+    /** A heading row in a channel list ("## NEPAL ##"), not a channel. */
+    fun isSeparator(name: String): Boolean {
+        val trimmed = name.trim()
+        return trimmed.replace(separatorMarks, "").isEmpty() ||
+            trimmed.startsWith("#####") ||
+            (trimmed.startsWith("##") && trimmed.endsWith("##"))
+    }
 
     fun flag(region: String): String = flags[region] ?: "🌐"
 }

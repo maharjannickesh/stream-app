@@ -35,6 +35,33 @@ class LiveNamingTest {
     }
 
     @Test
+    fun clean_stripsVariationSelectorsAndSymbols() {
+        assertEquals("HULU NETWORK", LiveNaming.clean("\uFE0FHULU NETWORK"))
+        assertEquals("LIVE EVENTS", LiveNaming.clean("▶ LIVE ⚽\uFE0F EVENTS ▼ ⎋"))
+    }
+
+    @Test
+    fun contentType_knowsLeaguesAndSports() {
+        listOf(
+            "NHL", "MLB NETWORK", "FORMULA 1", "UEFA CHAMPIONS LEAGUE", "GOLF CHANNEL", "MLS",
+            "NCAAF", "NCAAB", "SOCCER", "TENNIS", "RUGBY", "F1 TV", "NFL", "NBA", "NHLPPV",
+        ).forEach { assertEquals(it, "Sports", LiveNaming.contentType(it)) }
+    }
+
+    @Test
+    fun contentType_shortLeagueNamesMatchWholeWordsOnly() {
+        assertEquals("General", LiveNaming.contentType("SUNBATHING"))
+        assertEquals("General", LiveNaming.contentType("CF1X"))
+        assertEquals("Entertainment", LiveNaming.contentType("GENERAL ENTERTAINMENT"))
+    }
+
+    @Test
+    fun contentType_movies() {
+        listOf("HBO MOVIES", "SKY CINEMA", "MOVIEPLEX", "FILM4")
+            .forEach { assertEquals(it, "Movies", LiveNaming.contentType(it)) }
+    }
+
+    @Test
     fun contentType_bucketsByKeyword() {
         assertEquals("Sports", LiveNaming.contentType("SKY SPORTS"))
         assertEquals("Movies", LiveNaming.contentType("SKY CINEMA"))
@@ -59,6 +86,10 @@ class LiveNamingTest {
         assertTrue(LiveNaming.isSeparator("####### NEWS #######"))
         assertTrue(LiveNaming.isSeparator(" ### ### "))
         assertTrue(LiveNaming.isSeparator("●●● ☼ ==="))
+        assertTrue(LiveNaming.isSeparator("## NOW TV SPORT ##"))
+        assertTrue(LiveNaming.isSeparator("### UK GENERAL ###"))
+        assertTrue(LiveNaming.isSeparator("#### DOCUMENTARY ####"))
+        assertTrue(LiveNaming.isSeparator(" ## NOW TV SPORT ᴴᴰ/ᴿᴬᵂ ## "))
     }
 
     @Test
@@ -66,6 +97,7 @@ class LiveNamingTest {
         assertFalse(LiveNaming.isSeparator("NP: HIMALAYA TV"))
         assertFalse(LiveNaming.isSeparator("UK: SKY NEWS HD"))
         assertFalse(LiveNaming.isSeparator("#1 MUSIC"))
+        assertFalse(LiveNaming.isSeparator("CHANNEL #2"))
     }
 
     @Test
@@ -74,6 +106,7 @@ class LiveNamingTest {
         assertEquals("🇬🇧", LiveNaming.flag("UK"))
         assertEquals("🇳🇵", LiveNaming.flag("NEPAL"))
         assertEquals("🌐", LiveNaming.flag("ASIA"))
+        assertEquals("🌐", LiveNaming.flag("AR"))
         assertEquals("🌐", LiveNaming.flag("ZZ"))
     }
 
