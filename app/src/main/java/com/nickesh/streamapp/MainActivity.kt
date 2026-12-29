@@ -59,6 +59,7 @@ import com.nickesh.streamapp.live.LiveHome
 import com.nickesh.streamapp.live.LiveLoadViewModel
 import com.nickesh.streamapp.live.LiveSectionScreen
 import com.nickesh.streamapp.live.LiveScreen
+import com.nickesh.streamapp.live.LiveSearchViewModel
 import com.nickesh.streamapp.live.LiveViewModel
 import com.nickesh.streamapp.nav.Navigator
 import com.nickesh.streamapp.nav.Screen
@@ -264,6 +265,7 @@ class MainActivity : ComponentActivity() {
                 }
                 Screen.Live -> LiveScreen(
                     vm = liveViewModel(),
+                    searchVm = liveSearchViewModel(),
                     active = section,
                     onSelect = navigator::selectSection,
                     // Nothing to resume, and no seeking.
@@ -367,6 +369,13 @@ class MainActivity : ComponentActivity() {
                 nowPlayingOf = repo::nowPlaying,
                 backdropOf = repo::backdropFor,
             )
+        }
+
+    @Composable
+    private fun liveSearchViewModel(): LiveSearchViewModel =
+        viewModel(key = "search-live") {
+            val repo = liveRepo
+            LiveSearchViewModel(index = repo::searchIndex)
         }
 
     @Composable

@@ -1,5 +1,6 @@
 package com.nickesh.streamapp.live
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -46,6 +47,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
@@ -78,10 +80,14 @@ internal val NoAutoScroll = object : BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = 0f
 }
 
-/** The Live TV landing: the focused channel up top, over a rail per kind of content and the countries. */
+/**
+ * The Live TV landing: the focused channel up top, over a rail per kind of content and the countries,
+ * with inline channel search.
+ */
 @Composable
 fun LiveScreen(
     vm: LiveViewModel,
+    searchVm: LiveSearchViewModel,
     active: MenuItem,
     onSelect: (MenuItem) -> Unit,
     onPlay: (Channel) -> Unit,
@@ -90,17 +96,67 @@ fun LiveScreen(
     onOpenSection: (String) -> Unit,
 ) {
     val load by vm.state.collectAsStateWithLifecycle()
+    val searchState by searchVm.state.collectAsStateWithLifecycle()
     // Saved, so coming back from the player restores focus.
     var row by rememberSaveable { mutableIntStateOf(ON_NAV) }
+    var searchActive by rememberSaveable { mutableStateOf(false) }
+    // Which side of the search mode focus was on, so returning from the player lands back there.
+    var inGrid by rememberSaveable { mutableStateOf(false) }
+    // True from the moment search is collapsed until focus settles back on the browse view, so the
+    // re-added browse layer does not grab focus off the magnifier.
+    var returningFromSearch by remember { mutableStateOf(false) }
     val menuFocus = remember { FocusRequester() }
     val searchFocus = remember { FocusRequester() }
     val fieldFocus = remember { FocusRequester() }
     val retryFocus = remember { FocusRequester() }
-    // Set by the content, which alone can scroll to its first row.
+    val chipFocus = remember { FocusRequester() }
+    // Set by the browse content and the results grid, each of which alone can scroll itself.
     val enterContent = remember { arrayOf<() -> Unit>({}) }
+    val enterResults = remember { arrayOf<() -> Unit>({}) }
+    // Hoisted so the browse list keeps its scroll when its layer leaves composition during a search.
     val listState = rememberLazyListState()
     var pillCenterPx by remember { mutableStateOf<Float?>(null) }
     var rootWidthPx by remember { mutableIntStateOf(0) }
+
+    val keyboard = LocalSoftwareKeyboardController.current
+    val scope = rememberCoroutineScope()
+
+    // Back closes search first, before the section's Back (which goes Home).
+    BackHandler(enabled = searchActive) {
+        searchActive = false
+        inGrid = false
+        returningFromSearch = true
+        // Fresh next time it is opened.
+        searchVm.onQuery("")
+        scope.launch {
+            withFrameNanos {}
+            searchFocus.requestFocus()
+        }
+    }
+
+    // Opening search focuses the field, or the card that was played from.
+    LaunchedEffect(searchActive) {
+        if (searchActive) {
+            withFrameNanos {}
+            if (inGrid && searchState.channels.isNotEmpty()) {
+                enterResults[0]()
+            } else {
+                fieldFocus.requestFocus()
+                keyboard?.show()
+            }
+        }
+    }
+
+    // Browse fades out as the results fade in; the width of the bar grows at the same time.
+    val searchProgress by animateFloatAsState(
+        targetValue = if (searchActive) 1f else 0f,
+        animationSpec = if (vm.motionReduced) snap() else tween(250),
+        label = "searchCrossfade",
+    )
+    // Only the visible layer is composed, so an alpha-0 layer cannot catch a 2-D focus search.
+    val showBrowse = searchProgress < 1f
+    val showResults = searchProgress > 0f
+    val browseFocusSuppressed = searchActive || searchProgress > 0f || returningFromSearch
 
     Box(
         Modifier
@@ -108,68 +164,108 @@ fun LiveScreen(
             .background(Tokens.Background)
             .onGloballyPositioned { rootWidthPx = it.size.width },
     ) {
-        when (val current = load) {
-            LiveLoad.Loading -> {
-                // There is nothing to focus yet, so the nav takes it.
-                LaunchedEffect(Unit) {
-                    withFrameNanos {}
-                    menuFocus.requestFocus()
+        if (showBrowse) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - searchProgress }) {
+                when (val current = load) {
+                    LiveLoad.Loading -> {
+                        // There is nothing to focus yet, so the nav takes it.
+                        LaunchedEffect(Unit) {
+                            if (browseFocusSuppressed) return@LaunchedEffect
+                            withFrameNanos {}
+                            menuFocus.requestFocus()
+                        }
+                        SideEffect { enterContent[0] = {} }
+                        CircularProgressIndicator(Modifier.align(Alignment.Center), color = Tokens.Text)
+                    }
+                    LiveLoad.Failed -> {
+                        LaunchedEffect(Unit) {
+                            if (browseFocusSuppressed) return@LaunchedEffect
+                            row = ON_NAV
+                            withFrameNanos {}
+                            menuFocus.requestFocus()
+                        }
+                        SideEffect {
+                            enterContent[0] = {
+                                returningFromSearch = false
+                                retryFocus.requestFocus()
+                            }
+                        }
+                        Failure(
+                            retryFocus,
+                            onUp = { searchFocus.requestFocus() },
+                            onRetry = vm::retry,
+                        )
+                    }
+                    is LiveLoad.Ready -> Content(
+                        vm,
+                        current.home,
+                        savedRow = row,
+                        suppressFocus = browseFocusSuppressed,
+                        listState = listState,
+                        menuFocus = menuFocus,
+                        // Focus has reached the browse view, so a later restore is wanted again.
+                        onRow = {
+                            row = it
+                            returningFromSearch = false
+                        },
+                        onEnter = { enterContent[0] = it },
+                        onLeaveTop = { searchFocus.requestFocus() },
+                        onPlay = onPlay,
+                        onOpenCountries = onOpenCountries,
+                        onOpenCountry = onOpenCountry,
+                        onOpenSection = onOpenSection,
+                    )
                 }
-                SideEffect { enterContent[0] = {} }
-                CircularProgressIndicator(Modifier.align(Alignment.Center), color = Tokens.Text)
             }
-            LiveLoad.Failed -> {
-                LaunchedEffect(Unit) {
-                    row = ON_NAV
-                    withFrameNanos {}
-                    menuFocus.requestFocus()
-                }
-                SideEffect { enterContent[0] = { retryFocus.requestFocus() } }
-                Failure(
-                    retryFocus,
-                    onUp = { searchFocus.requestFocus() },
-                    onRetry = vm::retry,
-                )
-            }
-            is LiveLoad.Ready -> Content(
-                vm,
-                current.home,
-                savedRow = row,
-                listState = listState,
-                menuFocus = menuFocus,
-                onRow = { row = it },
-                onEnter = { enterContent[0] = it },
-                onLeaveTop = { searchFocus.requestFocus() },
-                onPlay = onPlay,
-                onOpenCountries = onOpenCountries,
-                onOpenCountry = onOpenCountry,
-                onOpenSection = onOpenSection,
-            )
         }
 
-        // The magnifier, hung under the active pill. It does nothing until search is built.
+        if (showResults) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = searchProgress }) {
+                LiveSearchResults(
+                    state = searchState,
+                    onScope = searchVm::setScope,
+                    onPlay = onPlay,
+                    onRetry = searchVm::retry,
+                    fieldFocus = fieldFocus,
+                    chipFocus = chipFocus,
+                    onEnter = { enterResults[0] = it },
+                    onInGrid = { inGrid = it },
+                )
+            }
+        }
+
+        // The magnifier that grows into the bar. Collapsed it sits under the active pill; as it
+        // expands it slides back to the screen centre.
         Box(
             Modifier
                 .align(Alignment.TopCenter)
                 .offset {
                     val center = pillCenterPx
-                    val shift = if (center != null && rootWidthPx > 0) center - rootWidthPx / 2f else 0f
+                    val shift = if (center != null && rootWidthPx > 0) {
+                        (center - rootWidthPx / 2f) * (1f - searchProgress)
+                    } else {
+                        0f
+                    }
                     IntOffset(shift.roundToInt(), 0)
                 }
                 .padding(top = SearchBarTop),
         ) {
             SearchBar(
-                searchActive = false,
-                query = "",
+                searchActive = searchActive,
+                query = searchState.query,
                 reduceMotion = vm.motionReduced,
                 searchFocus = searchFocus,
                 fieldFocus = fieldFocus,
-                onExpand = {},
-                onQuery = {},
-                onClear = {},
-                onFieldFocused = {},
+                onExpand = { searchActive = true },
+                onQuery = searchVm::onQuery,
+                onClear = {
+                    searchVm.onQuery("")
+                    fieldFocus.requestFocus()
+                },
+                onFieldFocused = { inGrid = false },
                 onUp = { menuFocus.requestFocus() },
-                onDown = {},
+                // The scope chips are what is straight below the bar.
+                onDown = { chipFocus.requestFocus() },
                 onMagnifierDown = { enterContent[0]() },
             )
         }
@@ -178,8 +274,11 @@ fun LiveScreen(
             active = active,
             menuFocus = menuFocus,
             onSelect = onSelect,
-            onFocused = { row = ON_NAV },
-            onDown = { searchFocus.requestFocus() },
+            onFocused = {
+                row = ON_NAV
+                returningFromSearch = false
+            },
+            onDown = { if (searchActive) fieldFocus.requestFocus() else searchFocus.requestFocus() },
             onActivePillCenter = { pillCenterPx = it },
         )
     }
@@ -192,6 +291,7 @@ private fun Content(
     vm: LiveViewModel,
     home: LiveHome,
     savedRow: Int,
+    suppressFocus: Boolean,
     listState: LazyListState,
     menuFocus: FocusRequester,
     onRow: (Int) -> Unit,
@@ -250,6 +350,8 @@ private fun Content(
 
     SideEffect { onEnter { goTo(0) } }
     LaunchedEffect(home) {
+        // Search owns focus while it is open, and during the collapse.
+        if (suppressFocus) return@LaunchedEffect
         val saved = savedRow
         withFrameNanos {}
         if (saved == ON_NAV) menuFocus.requestFocus() else goTo(saved.coerceAtMost(rows - 1))
