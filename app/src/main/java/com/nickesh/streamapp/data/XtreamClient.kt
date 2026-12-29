@@ -77,6 +77,17 @@ class XtreamClient(
             }.toMap()
         }
 
+    suspend fun liveCategories(): List<LiveCategory> =
+        request("get_live_categories", parse = ::parseLiveCategories)
+
+    /** Every live channel, or one category's. Separator rows are included. */
+    suspend fun liveStreams(categoryId: String? = null): List<Channel> {
+        val query = listOfNotNull(categoryId?.let { "category_id" to it })
+        return request("get_live_streams", *query.toTypedArray(), parse = ::parseLiveStreams)
+    }
+
+    fun liveUrl(streamId: Int, ext: String = "ts"): String = streamUrl("live", streamId, ext)
+
     fun movieUrl(entry: ProviderEntry): String =
         streamUrl("movie", entry.id, entry.container ?: DEFAULT_CONTAINER)
 
@@ -106,6 +117,16 @@ class XtreamClient(
                 .mapNotNull { it.toEntry(idKey, kind) }
                 .toList()
         }
+
+    private fun parseLiveCategories(body: InputStream): List<LiveCategory> =
+        Json.decodeToSequence<JsonObject>(body, DecodeSequenceMode.ARRAY_WRAPPED)
+            .mapNotNull { it.toLiveCategory() }
+            .toList()
+
+    private fun parseLiveStreams(body: InputStream): List<Channel> =
+        Json.decodeToSequence<JsonObject>(body, DecodeSequenceMode.ARRAY_WRAPPED)
+            .mapNotNull { it.toChannel() }
+            .toList()
 
     private suspend fun <T> request(
         action: String,
@@ -152,6 +173,26 @@ class XtreamClient(
             container = text("container_extension"),
             quality = NameTags.quality(name),
             language = NameTags.language(name),
+        )
+    }
+
+    private fun JsonObject.toLiveCategory(): LiveCategory? {
+        val id = text("category_id") ?: return null
+        val name = text("category_name") ?: return null
+        return LiveCategory(id, name)
+    }
+
+    private fun JsonObject.toChannel(): Channel? {
+        val id = number("stream_id") ?: return null
+        val name = text("name") ?: return null
+        return Channel(
+            streamId = id,
+            name = name,
+            logoUrl = text("stream_icon"),
+            epgChannelId = text("epg_channel_id"),
+            categoryId = text("category_id").orEmpty(),
+            region = "",
+            tvArchive = number("tv_archive") == 1,
         )
     }
 

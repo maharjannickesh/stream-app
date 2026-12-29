@@ -48,4 +48,20 @@ class AppConfigTest {
 
         assertEquals(full, Json.decodeFromString(AppConfig.serializer(), json))
     }
+
+    @Test
+    fun liveRegions_defaultsToEmpty_forConfigsStoredBeforeIt() {
+        val stored = """{"xtreamHost":"h"}"""
+
+        assertEquals(emptyList<String>(), Json.decodeFromString(AppConfig.serializer(), stored).liveRegions)
+    }
+
+    @Test
+    fun liveRegions_roundTrip_andShowInToString() {
+        val config = full.copy(liveRegions = listOf("US", "NEPAL"))
+        val json = Json.encodeToString(AppConfig.serializer(), config)
+
+        assertEquals(config, Json.decodeFromString(AppConfig.serializer(), json))
+        assertTrue(config.toString().contains("liveRegions=[US, NEPAL]"))
+    }
 }

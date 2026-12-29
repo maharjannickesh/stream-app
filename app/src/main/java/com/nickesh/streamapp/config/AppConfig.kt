@@ -11,6 +11,8 @@ data class AppConfig(
     val tmdbKey: String = "",
     val wyzieKey: String = "",
     val subtitleLang: String = "en",
+    /** Live TV regions to show; empty means the defaults. */
+    val liveRegions: List<String> = emptyList(),
 ) {
     val isConfigured: Boolean
         get() = xtreamHost.isNotBlank() && xtreamUser.isNotBlank() &&
@@ -18,7 +20,8 @@ data class AppConfig(
 
     override fun toString(): String =
         "AppConfig(xtreamHost=$xtreamHost, xtreamUser=$xtreamUser, xtreamPass=${redact(xtreamPass)}, " +
-            "tmdbKey=${redact(tmdbKey)}, wyzieKey=${redact(wyzieKey)}, subtitleLang=$subtitleLang)"
+            "tmdbKey=${redact(tmdbKey)}, wyzieKey=${redact(wyzieKey)}, subtitleLang=$subtitleLang, " +
+            "liveRegions=$liveRegions)"
 
     private fun redact(secret: String) = if (secret.isBlank()) "" else "••••"
 }
