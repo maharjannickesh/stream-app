@@ -1,5 +1,8 @@
 package com.nickesh.streamapp.services
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.BringIntoViewSpec
@@ -10,6 +13,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +38,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
@@ -41,6 +50,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nickesh.streamapp.data.CategoryHome
 import com.nickesh.streamapp.data.PlayableTitle
 import com.nickesh.streamapp.home.MenuItem
+import com.nickesh.streamapp.home.NavHeight
 import com.nickesh.streamapp.home.Slideshow
 import com.nickesh.streamapp.home.TopMenu
 import com.nickesh.streamapp.ui.PillButton
@@ -190,47 +200,73 @@ private fun Content(
         if (saved == ON_NAV) menuFocus.requestFocus() else goTo(saved.coerceAtMost(rows - 1))
     }
 
-    // Scrolling is all done by goTo, a row at a time.
-    CompositionLocalProvider(LocalBringIntoViewSpec provides NoAutoScroll) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                top = if (hasHero) 0.dp else ContentTop,
-                bottom = Tokens.SafeV,
-            ),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            if (hasHero) {
-                item(key = "hero") {
-                    Slideshow(
-                        slides = home.hero,
-                        index = heroIndex,
-                        details = details,
-                        reduceMotion = vm.motionReduced,
-                        playFocus = focus[0],
-                        onPlay = onPlay,
-                        onMore = onOpenTitle,
-                        onStep = vm::stepHero,
-                        onFocused = { onRow(0) },
-                        onUp = { up(0) },
-                        onDown = { down(0) },
+    // Off at the top, so the hero shows behind the nav; on once rows have scrolled up under it.
+    val scrolled by remember {
+        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 }
+    }
+    val maskAlpha by animateFloatAsState(
+        targetValue = if (scrolled) 1f else 0f,
+        animationSpec = if (vm.motionReduced) snap() else tween(150),
+        label = "navMask",
+    )
+
+    Box(Modifier.fillMaxSize()) {
+        // Scrolling is all done by goTo, a row at a time.
+        CompositionLocalProvider(LocalBringIntoViewSpec provides NoAutoScroll) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    top = if (hasHero) 0.dp else ContentTop,
+                    bottom = Tokens.SafeV,
+                ),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                if (hasHero) {
+                    item(key = "hero") {
+                        Slideshow(
+                            slides = home.hero,
+                            index = heroIndex,
+                            details = details,
+                            reduceMotion = vm.motionReduced,
+                            playFocus = focus[0],
+                            onPlay = onPlay,
+                            onMore = onOpenTitle,
+                            onStep = vm::stepHero,
+                            onFocused = { onRow(0) },
+                            onUp = { up(0) },
+                            onDown = { down(0) },
+                        )
+                    }
+                }
+                itemsIndexed(home.rails, key = { _, rail -> rail.id }) { i, rail ->
+                    val at = heroRows + i
+                    PosterRail(
+                        rail,
+                        onOpen = onOpenTitle,
+                        onSeeAll = { onSeeAll(rail.id, rail.name) },
+                        entryFocus = focus[at],
+                        onFocused = { onRow(at) },
+                        onUp = { up(at) },
+                        onDown = { down(at) },
                     )
                 }
             }
-            itemsIndexed(home.rails, key = { _, rail -> rail.id }) { i, rail ->
-                val at = heroRows + i
-                PosterRail(
-                    rail,
-                    onOpen = onOpenTitle,
-                    onSeeAll = { onSeeAll(rail.id, rail.name) },
-                    entryFocus = focus[at],
-                    onFocused = { onRow(at) },
-                    onUp = { up(at) },
-                    onDown = { down(at) },
-                )
-            }
         }
+        // Hides the row above behind the nav. Clear by ContentTop, where a focused rail's glow begins.
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(ContentTop)
+                .graphicsLayer { alpha = maskAlpha }
+                .background(
+                    Brush.verticalGradient(
+                        0f to Tokens.Background,
+                        NavHeight / ContentTop to Tokens.Background,
+                        1f to Color.Transparent,
+                    ),
+                ),
+        )
     }
 }
 
