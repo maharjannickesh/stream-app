@@ -47,6 +47,7 @@ fun SettingsScreen(
     http: OkHttpClient,
     regions: LiveLoadViewModel<List<Region>>,
     onSelect: (MenuItem) -> Unit,
+    onRefreshAll: () -> Unit,
 ) {
     val config by Config.flow.collectAsStateWithLifecycle()
     val menuFocus = remember { FocusRequester() }
@@ -76,6 +77,7 @@ fun SettingsScreen(
                 onSave = Config::update,
                 modifier = Modifier.width(FormWidth),
                 onUp = { menuFocus.requestFocus() },
+                onRefreshAll = onRefreshAll,
             )
             LiveRegions(config, regions, Modifier.width(FormWidth))
         }

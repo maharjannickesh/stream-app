@@ -52,6 +52,8 @@ import com.nickesh.streamapp.data.ServicesRepository
 import com.nickesh.streamapp.data.TitleSource
 import com.nickesh.streamapp.data.TmdbClient
 import com.nickesh.streamapp.data.XtreamClient
+import com.nickesh.streamapp.data.clearContentCaches
+import com.nickesh.streamapp.data.clearForAccountChange
 import com.nickesh.streamapp.data.movieResume
 import com.nickesh.streamapp.home.HomeScreen
 import com.nickesh.streamapp.home.HomeViewModel
@@ -85,7 +87,6 @@ import com.nickesh.streamapp.ui.settings.needsRebuild
 import com.nickesh.streamapp.ui.settings.regionsSignature
 import com.nickesh.streamapp.ui.settings.serverChanged
 import com.nickesh.streamapp.ui.settings.shouldClearLiveSaves
-import java.io.File
 import okhttp3.OkHttpClient
 
 private const val DESIGN_WIDTH = 1920f
@@ -182,15 +183,7 @@ class MainActivity : ComponentActivity() {
 
     private fun rebuild(new: AppConfig) {
         if (accountChanged(config, new)) {
-            // Titles and stream ids from the old account would not play on the new one.
-            val stale = mutableListOf("home_content.json")
-            // Another server numbers its streams differently; the same one keeps progress.
-            if (serverChanged(config, new)) stale += "resume.json"
-            stale.forEach { File(applicationContext.cacheDir, it).delete() }
-            // These also stop a fetch still in flight from writing the old account's lists back.
-            ProviderCatalog.clear(applicationContext.cacheDir)
-            LiveCatalog.clear(applicationContext.cacheDir)
-            BrowseCache.clear(applicationContext.cacheDir)
+            clearForAccountChange(applicationContext.cacheDir, serverChanged(config, new))
         }
         // recreate() alone would keep the view models, and the old clients inside them.
         viewModelStore.clear()
@@ -199,6 +192,17 @@ class MainActivity : ComponentActivity() {
             favoritesStore.clear()
             recentsStore.clear()
         }
+        recreate()
+    }
+
+    /** Fetches all content again, for the same account: the user's own data stays. */
+    private fun refreshAllContent() {
+        // The application's, so that it outlives the recreate.
+        Toast.makeText(applicationContext, "Refreshing all content…", Toast.LENGTH_SHORT).show()
+        // First, so nothing still queued in a view model writes old content back. It also drops
+        // what they and the old catalogs hold in memory, once recreate() builds new ones.
+        viewModelStore.clear()
+        clearContentCaches(applicationContext.cacheDir)
         recreate()
     }
 
@@ -257,6 +261,7 @@ class MainActivity : ComponentActivity() {
                     http,
                     regions = countriesViewModel(remember { LiveCatalog.invalidations }),
                     onSelect = navigator::selectSection,
+                    onRefreshAll = ::refreshAllContent,
                 )
                 Screen.Setup -> SetupScreen(http)
                 is Screen.Title -> key(stateKey(top)) {
