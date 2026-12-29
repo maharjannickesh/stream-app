@@ -175,7 +175,13 @@ fun CategoryScreen(
                             withFrameNanos {}
                             menuFocus.requestFocus()
                         }
-                        SideEffect { enterContent[0] = { retryFocus.requestFocus() } }
+                        // Entering the Retry button is a browse landing; let a later focus path run.
+                        SideEffect {
+                            enterContent[0] = {
+                                returningFromSearch = false
+                                retryFocus.requestFocus()
+                            }
+                        }
                         Box(Modifier.fillMaxSize().padding(top = ContentTop)) {
                             Failure(current.message, retryFocus, onUp = { menuFocus.requestFocus() }, vm::retry)
                         }
