@@ -83,7 +83,7 @@ class CategoryViewModel(
     }
 
     /** Details only add to what is already on screen, so a failure is retried on the next visit. */
-    fun fetchDetails(title: PlayableTitle?) {
+    private fun fetchDetails(title: PlayableTitle?) {
         val key = title?.key ?: return
         if (key in _details.value || !fetching.add(key)) return
         viewModelScope.launch {

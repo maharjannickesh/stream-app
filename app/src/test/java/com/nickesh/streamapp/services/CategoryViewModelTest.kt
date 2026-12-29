@@ -6,6 +6,7 @@ import com.nickesh.streamapp.data.Kind
 import com.nickesh.streamapp.data.PlayableTitle
 import com.nickesh.streamapp.data.TitleDetails
 import com.nickesh.streamapp.data.TitleSummary
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.collect
@@ -29,6 +30,8 @@ class CategoryViewModelTest {
     private val detailsAsked = mutableListOf<Int>()
     private var loads = 0
     private var reduce = false
+    /** Holds every details request open until completed. */
+    private var detailsGate = CompletableDeferred(Unit)
 
     @Before
     fun setUp() = Dispatchers.setMain(dispatcher)
@@ -51,6 +54,7 @@ class CategoryViewModelTest {
         load = { loads++; load() },
         loadDetails = { id, _ ->
             detailsAsked += id
+            detailsGate.await()
             TitleDetails(title(id).summary, null, null, null, null, emptyList())
         },
         reduceMotion = { reduce },
@@ -148,11 +152,16 @@ class CategoryViewModelTest {
     }
 
     @Test
-    fun heroDetailsAreFetchedOnceEach() = runTest(dispatcher) {
+    fun heroDetailsAreNotAskedAgainWhileInFlight() = runTest(dispatcher) {
+        detailsGate = CompletableDeferred()
         val vm = viewModel()
-        watch(vm)
-        pass(5000)
-        vm.fetchDetails(title(1))
+        runCurrent()
+        // Away and back, so slides already being fetched come up again.
+        vm.stepHero(1)
+        vm.stepHero(-1)
+        runCurrent()
+        assertTrue(vm.details.value.isEmpty())
+        detailsGate.complete(Unit)
         runCurrent()
         assertEquals(listOf(1, 2, 3), detailsAsked)
         assertEquals(setOf(1, 2, 3), vm.details.value.keys.map { it.second }.toSet())
