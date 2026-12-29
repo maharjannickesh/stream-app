@@ -28,6 +28,15 @@ private val STREAMS = """[
     {"name":"no id"}
 ]"""
 
+private val EPG = """{"epg_listings":[
+    {"id":"1","title":"TmV3c2RheQ==","description":"V29ybGQgbmV3cy4=",
+     "start":"2026-12-28 08:00:00","end":"2026-12-28 09:00:00",
+     "start_timestamp":"1798444800","stop_timestamp":"1798448400","now_playing":1},
+    {"id":"2","title":"U3BvcnRzZGF5","description":"",
+     "start_timestamp":"1798448400","stop_timestamp":"1798450200","now_playing":0},
+    {"id":"3","start_timestamp":"1798450200","stop_timestamp":"1798452000"}
+]}"""
+
 class XtreamClientLiveTest {
     private val server = MockWebServer().apply { start() }
     private val client = XtreamClient(OkHttpClient(), server.url("/").toString(), "u", "s3cret")
@@ -92,6 +101,32 @@ class XtreamClientLiveTest {
         )
 
         errors.forEach { assertFalse("s3cret" in it.stackTraceToString()) }
+    }
+
+    @Test
+    fun shortEpg_decodesTitlesFlagsAndTimestamps() = runTest {
+        server.enqueue(MockResponse().setBody(EPG))
+
+        assertEquals(
+            listOf(
+                EpgEntry("Newsday", "World news.", 1798444800, 1798448400, true),
+                EpgEntry("Sportsday", null, 1798448400, 1798450200, false),
+            ),
+            client.shortEpg(501),
+        )
+        assertEquals(
+            "/player_api.php?username=u&password=s3cret&action=get_short_epg&stream_id=501&limit=4",
+            server.takeRequest().path,
+        )
+    }
+
+    @Test
+    fun shortEpg_withNoListingsIsEmpty() = runTest {
+        server.enqueue(MockResponse().setBody("""{"epg_listings":[]}"""))
+        server.enqueue(MockResponse().setBody("{}"))
+
+        assertEquals(emptyList<EpgEntry>(), client.shortEpg(501, 2))
+        assertEquals(emptyList<EpgEntry>(), client.shortEpg(501, 2))
     }
 
     @Test

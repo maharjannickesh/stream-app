@@ -54,6 +54,7 @@ enum class Scope { REGIONS, ALL }
 class LiveRepository(
     private val catalog: LiveCatalog,
     private val client: XtreamClient,
+    private val tmdb: TitleSource,
     private val regions: () -> List<String>,
 ) {
     private val searchLock = Mutex()
@@ -136,6 +137,21 @@ class LiveRepository(
             loaded.flatMap { it.second }.distinctBy { it.streamId }
                 // A partial index is used but not kept, so the next search tries again.
                 .also { if (loaded.size == wanted.size) searchIndexes[key] = it }
+        }
+    }
+
+    /** Null when the channel has no guide, or it cannot be loaded. */
+    suspend fun nowPlaying(channel: Channel, nowMs: Long = System.currentTimeMillis()): NowPlaying? {
+        if (channel.epgChannelId.isNullOrBlank()) return null
+        return attempt { Epg.select(client.shortEpg(channel.streamId), nowMs) }
+    }
+
+    /** Artwork for a programme, taken from the film or else the series of that name. */
+    suspend fun backdropFor(title: String): String? {
+        if (title.isBlank()) return null
+        return attempt {
+            tmdb.search(Kind.MOVIE, title, 1).titles.firstOrNull()?.backdropUrl
+                ?: tmdb.search(Kind.SERIES, title, 1).titles.firstOrNull()?.backdropUrl
         }
     }
 

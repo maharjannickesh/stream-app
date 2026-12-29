@@ -87,6 +87,13 @@ class XtreamClient(
         return request("get_live_streams", *query.toTypedArray(), parse = ::parseLiveStreams)
     }
 
+    /** A channel's guide from the current programme on. Empty for a channel without one. */
+    suspend fun shortEpg(streamId: Int, limit: Int = 4): List<EpgEntry> =
+        request("get_short_epg", "stream_id" to streamId.toString(), "limit" to limit.toString()) { body ->
+            val rows = Json.decodeFromStream<JsonObject>(body)["epg_listings"] as? JsonArray
+            rows.orEmpty().mapNotNull { (it as? JsonObject)?.toEpgEntry() }
+        }
+
     fun liveUrl(streamId: Int, ext: String = "ts"): String = streamUrl("live", streamId, ext)
 
     /** Whether writing [url] down would give away the provider's address or a password. */
@@ -202,6 +209,17 @@ class XtreamClient(
             categoryId = text("category_id").orEmpty(),
             region = "",
             tvArchive = number("tv_archive") == 1,
+        )
+    }
+
+    private fun JsonObject.toEpgEntry(): EpgEntry? {
+        val title = text("title") ?: return null
+        return EpgEntry(
+            title = Epg.decode(title),
+            desc = text("description")?.let(Epg::decode),
+            startTs = text("start_timestamp")?.toLongOrNull() ?: 0,
+            stopTs = text("stop_timestamp")?.toLongOrNull() ?: 0,
+            nowPlaying = number("now_playing") == 1,
         )
     }
 

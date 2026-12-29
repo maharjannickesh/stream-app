@@ -12,6 +12,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -29,6 +30,28 @@ class LiveRepositoryTest {
     private val failing: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val requests = CopyOnWriteArrayList<String>()
     private var selected = listOf("US", "UK")
+    private var epg = """{"epg_listings":[]}"""
+    private val tmdb = FakeTitles()
+
+    private class FakeTitles : TitleSource {
+        val searched = mutableListOf<Pair<Kind, String>>()
+        val backdrops = mutableMapOf<Kind, List<String?>>()
+        var failing = false
+
+        override suspend fun trending(kind: Kind) = emptyList<TitleSummary>()
+
+        override suspend fun discover(kind: Kind, genreId: Int, page: Int) =
+            TitlePage(emptyList(), page, 1)
+
+        override suspend fun search(kind: Kind, query: String, page: Int): TitlePage {
+            searched += kind to query
+            if (failing) throw IOException("down")
+            val titles = backdrops[kind].orEmpty().mapIndexed { at, url ->
+                TitleSummary(at, kind, query, null, null, null, emptyList(), null, url)
+            }
+            return TitlePage(titles, page, 1)
+        }
+    }
 
     @Before
     fun setUp() {
@@ -37,9 +60,14 @@ class LiveRepositoryTest {
                 val url = request.requestUrl!!
                 val action = url.queryParameter("action")!!
                 val id = url.queryParameter("category_id")
-                val key = if (action == "get_live_categories") "categories" else id ?: "all"
+                val key = when (action) {
+                    "get_live_categories" -> "categories"
+                    "get_short_epg" -> "epg:${url.queryParameter("stream_id")}"
+                    else -> id ?: "all"
+                }
                 requests += key
                 if (key in failing) return MockResponse().setResponseCode(500)
+                if (key.startsWith("epg:")) return MockResponse().setBody(epg)
                 val body = when (key) {
                     "categories" -> categories.map { (id, name) ->
                         """{"category_id":"$id","category_name":"$name"}"""
@@ -68,7 +96,7 @@ class LiveRepositoryTest {
 
     private val repo by lazy {
         val client = XtreamClient(OkHttpClient(), server.url("/").toString(), "u", "p")
-        LiveRepository(LiveCatalog(client, folder.root), client) { selected }
+        LiveRepository(LiveCatalog(client, folder.root), client, tmdb) { selected }
     }
 
     private fun List<Channel>.ids() = map { it.streamId }
@@ -260,5 +288,71 @@ class LiveRepositoryTest {
         failing.clear()
 
         assertEquals(setOf(300, 400, 500), repo.searchIndex(Scope.REGIONS).ids().toSet())
+    }
+
+    private fun channel(epgChannelId: String?) =
+        Channel(501, "UK: NEWS", null, epgChannelId, "1", "UK", false)
+
+    private fun listing(title: String, start: Int, stop: Int, now: Int) =
+        """{"title":"$title","start_timestamp":"$start","stop_timestamp":"$stop","now_playing":$now}"""
+
+    @Test
+    fun `a channel with no guide id asks for nothing`() = runTest {
+        assertNull(repo.nowPlaying(channel(null), 150_000))
+        assertNull(repo.nowPlaying(channel("  "), 150_000))
+        assertEquals(emptyList<String>(), requests.toList())
+    }
+
+    @Test
+    fun `now playing is the current listing and what follows it`() = runTest {
+        epg = """{"epg_listings":[${listing("TmV3c2RheQ==", 100, 200, 1)},
+            ${listing("U3BvcnRzZGF5", 200, 300, 0)}]}"""
+
+        assertEquals(
+            NowPlaying("Newsday", "Sportsday", 100, 200),
+            repo.nowPlaying(channel("news.uk"), 150_000),
+        )
+        assertEquals(listOf("epg:501"), requests.toList())
+    }
+
+    @Test
+    fun `a guide that fails to load is nothing`() = runTest {
+        failing += "epg:501"
+
+        assertNull(repo.nowPlaying(channel("news.uk"), 150_000))
+        assertEquals(listOf("epg:501"), requests.toList())
+    }
+
+    @Test
+    fun `the backdrop comes from the first film found`() = runTest {
+        tmdb.backdrops[Kind.MOVIE] = listOf("film-1", "film-2")
+        tmdb.backdrops[Kind.SERIES] = listOf("series-1")
+
+        assertEquals("film-1", repo.backdropFor("Dune"))
+        assertEquals(listOf(Kind.MOVIE to "Dune"), tmdb.searched)
+    }
+
+    @Test
+    fun `a series is tried when the film has no backdrop`() = runTest {
+        tmdb.backdrops[Kind.MOVIE] = listOf(null)
+        tmdb.backdrops[Kind.SERIES] = listOf("series-1")
+
+        assertEquals("series-1", repo.backdropFor("Dune"))
+    }
+
+    @Test
+    fun `no match or a failed search is no backdrop`() = runTest {
+        assertNull(repo.backdropFor("Local Nepali News"))
+        assertEquals(listOf(Kind.MOVIE, Kind.SERIES), tmdb.searched.map { it.first })
+        tmdb.failing = true
+
+        assertNull(repo.backdropFor("Dune"))
+    }
+
+    @Test
+    fun `a blank title is not searched for`() = runTest {
+        assertNull(repo.backdropFor(""))
+        assertNull(repo.backdropFor("   "))
+        assertEquals(emptyList<Pair<Kind, String>>(), tmdb.searched)
     }
 }
