@@ -641,7 +641,7 @@ class LiveViewModelTest {
             load = { home },
             loadFavorites = { stored },
             loadRecents = { stored },
-            hiddenCategories = { if (AdultGate.unlocked.value) emptySet() else setOf("99") },
+            adultCategories = { setOf("99") },
             io = dispatcher,
         )
         runCurrent()
@@ -657,5 +657,73 @@ class LiveViewModelTest {
         runCurrent()
         assertEquals(listOf(clean), vm.favorites.value)
         assertEquals(listOf(clean), vm.recents.value)
+    }
+
+    private val inAdultCategory get() = saved(guided.copy(categoryId = "99"))
+    private var categoriesDown = false
+
+    private fun railed(load: suspend () -> LiveHome = { home }) = LiveViewModel(
+        load = load,
+        loadFavorites = { listOf(inAdultCategory, saved(other)) },
+        loadRecents = { listOf(inAdultCategory, saved(other)) },
+        adultCategories = { if (categoriesDown) throw IOException("offline") else setOf("99") },
+        io = dispatcher,
+    )
+
+    private fun assertRails(vm: LiveViewModel, expected: List<SavedChannel>) {
+        assertEquals(expected, vm.favorites.value)
+        assertEquals(expected, vm.recents.value)
+    }
+
+    @Test
+    fun aFailedCategoryLoadKeepsHidingWhatWasHidden() = runTest(dispatcher) {
+        val vm = railed()
+        runCurrent()
+        categoriesDown = true
+        vm.refreshShelves()
+        runCurrent()
+        assertRails(vm, listOf(saved(other)))
+    }
+
+    @Test
+    fun hidingFiltersByCategoryBeforeAnythingIsReadAgain() = runTest(dispatcher) {
+        AdultGate.reveal()
+        val vm = railed()
+        runCurrent()
+        assertRails(vm, listOf(inAdultCategory, saved(other)))
+
+        categoriesDown = true
+        val seen = mutableListOf<List<SavedChannel>>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.favorites.collect { seen += it }
+        }
+        AdultGate.hide()
+        runCurrent()
+        assertRails(vm, listOf(saved(other)))
+        assertEquals(listOf(listOf(inAdultCategory, saved(other)), listOf(saved(other))), seen)
+    }
+
+    @Test
+    fun withTheHiddenCategoriesNeverKnownNothingSavedShowsUntilTheyAre() = runTest(dispatcher) {
+        categoriesDown = true
+        var down = true
+        val vm = railed(load = { if (down) error("offline") else home })
+        runCurrent()
+        assertRails(vm, emptyList())
+
+        categoriesDown = false
+        down = false
+        vm.retry()
+        runCurrent()
+        assertRails(vm, listOf(saved(other)))
+    }
+
+    @Test
+    fun openNothingIsHiddenThoughTheCategoriesCannotBeRead() = runTest(dispatcher) {
+        AdultGate.reveal()
+        categoriesDown = true
+        val vm = railed()
+        runCurrent()
+        assertRails(vm, listOf(inAdultCategory, saved(other)))
     }
 }

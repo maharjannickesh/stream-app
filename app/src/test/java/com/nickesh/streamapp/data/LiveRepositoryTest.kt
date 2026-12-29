@@ -701,12 +701,12 @@ class LiveRepositoryTest {
     }
 
     @Test
-    fun `the categories to keep off saved rails are the adult ones while hidden`() = runTest {
+    fun `the adult categories are named whether or not the gate is open`() = runTest {
         mixed()
 
-        assertEquals(setOf("2", "4", "5"), repo.hiddenCategoryIds())
+        assertEquals(setOf("2", "4", "5"), repo.adultCategoryIds())
 
         AdultGate.reveal()
-        assertEquals(emptySet<String>(), repo.hiddenCategoryIds())
+        assertEquals(setOf("2", "4", "5"), repo.adultCategoryIds())
     }
 }

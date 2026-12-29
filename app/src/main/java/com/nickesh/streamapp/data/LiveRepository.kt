@@ -157,7 +157,7 @@ class LiveRepository(
         page: Int,
         pageSize: Int,
     ): Pair<List<Channel>, Boolean> {
-        if (categoryId in hiddenCategoryIds()) return emptyList<Channel>() to false
+        if (!AdultGate.unlocked.value && categoryId in adultCategoryIds()) return emptyList<Channel>() to false
         val all = catalog.channels(categoryId).shown(categories().regionIds()).allowed()
         val from = (page - 1) * pageSize
         return all.drop(from).take(pageSize) to (from + pageSize < all.size)
@@ -273,9 +273,8 @@ class LiveRepository(
         }
     }
 
-    /** The categories whose channels are to be kept out of sight: none once the gate is open. */
-    suspend fun hiddenCategoryIds(): Set<String> =
-        if (AdultGate.unlocked.value) emptySet() else listedCategories().adultIds()
+    /** Whatever the gate, so that a caller can have them in hand for when it shuts. */
+    suspend fun adultCategoryIds(): Set<String> = listedCategories().adultIds()
 
     private suspend fun categories(): List<LiveCategory> = listedCategories().allowedCategories()
 

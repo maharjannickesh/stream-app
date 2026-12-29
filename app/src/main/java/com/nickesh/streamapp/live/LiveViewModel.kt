@@ -46,7 +46,8 @@ sealed interface LiveLoad {
  * landing shown from the cache is brought up to date behind it with [refreshHome]. The guide and
  * artwork are asked for the focused channel only. Favorites and recents block on disk, so they are
  * only touched on [io]. The landing is loaded again when the adult gate changes, and while it is
- * shut adult-named channels and those of [hiddenCategories] are left off the saved rails.
+ * shut adult-named channels and those of [adultCategories] are left off the saved rails. Until
+ * those categories have once been read, a shut gate leaves the rails empty.
  */
 class LiveViewModel(
     private val load: suspend () -> LiveHome,
@@ -68,8 +69,8 @@ class LiveViewModel(
     private val invalidationMark: () -> Long = { 0L },
     /** Makes the pages under the landing fetch again the channels cached before a moment. */
     private val invalidate: suspend (Long) -> Unit = {},
-    /** Categories whose channels are not to be shown just now. */
-    private val hiddenCategories: suspend () -> Set<String> = { emptySet() },
+    /** The categories whose channels a shut gate hides. */
+    private val adultCategories: suspend () -> Set<String> = { emptySet() },
 ) : ViewModel() {
     private val _state = MutableStateFlow<LiveLoad>(LiveLoad.Loading)
     val state: StateFlow<LiveLoad> = _state.asStateFlow()
@@ -106,6 +107,9 @@ class LiveViewModel(
     private var refreshJob: Job? = null
     /** Whether the refresh under way was asked for, and so has to say how it went. */
     private var reportRefresh = false
+
+    /** [adultCategories] as last read; null if it never has been. */
+    private var knownAdult: Set<String>? = null
 
     private var enrichment: Job? = null
     private var favoriteCheck: Job? = null
@@ -204,9 +208,10 @@ class LiveViewModel(
                     withContext(io) { change() }
                     val favorites = withContext(io) { loadFavorites() }
                     val recents = withContext(io) { loadRecents() }
-                    val hidden = attempt("Hidden categories") { hiddenCategories() }.orEmpty()
-                    _favorites.value = favorites.allowed(hidden)
-                    _recents.value = recents.allowed(hidden)
+                    // A failure leaves the last answer standing.
+                    attempt("Adult categories") { adultCategories() }?.let { knownAdult = it }
+                    _favorites.value = favorites.allowed()
+                    _recents.value = recents.allowed()
                 }
                 refreshHeroFavorite()
             } catch (e: CancellationException) {
@@ -235,9 +240,12 @@ class LiveViewModel(
         }
     }
 
-    private fun List<SavedChannel>.allowed(hidden: Set<String> = emptySet()): List<SavedChannel> =
-        if (AdultGate.unlocked.value) this
-        else filterNot { it.categoryId in hidden || AdultFilter.isAdult(it.name) }
+    /** A saved channel's name does not tell its category's, so with none known none can be shown. */
+    private fun List<SavedChannel>.allowed(): List<SavedChannel> {
+        if (AdultGate.unlocked.value) return this
+        val adult = knownAdult ?: return emptyList()
+        return filterNot { it.categoryId in adult || AdultFilter.isAdult(it.name) }
+    }
 
     /** Shows the landing as the gate now has it, from what is cached. */
     private fun reload(unlocked: Boolean) {
@@ -266,6 +274,8 @@ class LiveViewModel(
                 _state.value = LiveLoad.Failed
             } else {
                 _state.value = LiveLoad.Ready(home)
+                // The categories can be read now, if they could not be for the rails.
+                if (knownAdult == null) updateShelves {}
                 // A landing that was just fetched needs no second look.
                 if (cached && revalidateCached) startRefresh()
             }
@@ -300,6 +310,7 @@ class LiveViewModel(
         val old = (_state.value as? LiveLoad.Ready)?.home
         if (fresh.isEmpty() || (old != null && fresh.isMissingPartOf(old))) return false
         _state.value = LiveLoad.Ready(fresh)
+        if (knownAdult == null) updateShelves {}
         return true
     }
 
