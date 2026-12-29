@@ -5,7 +5,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -58,9 +60,23 @@ internal fun ChannelLogo(channel: Channel, letterSize: TextUnit, modifier: Modif
     }
 }
 
+/** How far through [nowPlaying] the clock is. */
+@Composable
+internal fun ProgrammeProgress(nowPlaying: NowPlaying, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(2.dp)
+    Box(modifier.height(4.dp).background(Tokens.Text.copy(alpha = 0.2f), shape)) {
+        Box(
+            Modifier
+                .fillMaxHeight()
+                .fillMaxWidth(nowPlaying.progress(System.currentTimeMillis()))
+                .background(Tokens.Success, shape),
+        )
+    }
+}
+
 /**
- * One channel tile. [modifier] carries focus requesters and key handlers. [nowPlaying] is not drawn
- * yet: there is no guide to fill it from until the hero enrichment lands.
+ * One channel tile. [modifier] carries focus requesters and key handlers. Given [nowPlaying], the
+ * programme and how far into it takes the place of "LIVE".
  */
 @Composable
 fun ChannelCard(
@@ -85,7 +101,15 @@ fun ChannelCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("● LIVE", color = Tokens.Success, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(
+                nowPlaying?.let { "Now: ${it.title}" } ?: "● LIVE",
+                Modifier.weight(1f).padding(end = 8.dp),
+                color = Tokens.Success,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             Text(
                 LiveNaming.flag(channel.region),
                 Modifier
@@ -95,6 +119,7 @@ fun ChannelCard(
                 fontSize = 18.sp,
             )
         }
+        if (nowPlaying != null) ProgrammeProgress(nowPlaying, Modifier.fillMaxWidth())
         ChannelLogo(channel, 44.sp, Modifier.weight(1f).fillMaxWidth())
         Text(
             channel.name,

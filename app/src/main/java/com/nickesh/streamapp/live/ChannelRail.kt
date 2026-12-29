@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nickesh.streamapp.data.Channel
 import com.nickesh.streamapp.data.LiveNaming
+import com.nickesh.streamapp.data.NowPlaying
 import com.nickesh.streamapp.data.Region
 import com.nickesh.streamapp.ui.RingInset
 import com.nickesh.streamapp.ui.glass
@@ -63,12 +64,14 @@ fun ChannelRail(
     onUp: () -> Unit = {},
     onDown: () -> Unit = {},
     limit: Int = RAIL_LIMIT,
+    nowPlayingFor: (Channel) -> NowPlaying? = { null },
 ) {
     val shown = channels.take(limit)
     Rail(title, shown, { it.streamId }, onSeeAll, modifier, entryFocus, onFocused, onUp, onDown) {
             channel, cardModifier ->
         ChannelCard(
             channel,
+            nowPlaying = nowPlayingFor(channel),
             onFocus = { onFocusChannel(channel) },
             onClick = { onClickChannel(channel) },
             modifier = cardModifier,

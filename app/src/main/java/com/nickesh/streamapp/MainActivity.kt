@@ -364,6 +364,8 @@ class MainActivity : ComponentActivity() {
                         1f,
                     ) == 0f
                 },
+                nowPlayingOf = repo::nowPlaying,
+                backdropOf = repo::backdropFor,
             )
         }
 

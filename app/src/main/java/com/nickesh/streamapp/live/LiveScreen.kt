@@ -118,7 +118,7 @@ fun LiveScreen(
                 SideEffect { enterContent[0] = {} }
                 CircularProgressIndicator(Modifier.align(Alignment.Center), color = Tokens.Text)
             }
-            is LiveLoad.Failed -> {
+            LiveLoad.Failed -> {
                 LaunchedEffect(Unit) {
                     row = ON_NAV
                     withFrameNanos {}
@@ -126,7 +126,6 @@ fun LiveScreen(
                 }
                 SideEffect { enterContent[0] = { retryFocus.requestFocus() } }
                 Failure(
-                    current.message ?: LOAD_FAILED,
                     retryFocus,
                     onUp = { searchFocus.requestFocus() },
                     onRetry = vm::retry,
@@ -204,6 +203,8 @@ private fun Content(
     onOpenSection: (String) -> Unit,
 ) {
     val focused by vm.focused.collectAsStateWithLifecycle()
+    val nowPlaying by vm.nowPlaying.collectAsStateWithLifecycle()
+    val heroBackdrop by vm.heroBackdrop.collectAsStateWithLifecycle()
     val countryRows = if (home.countries.isEmpty()) 0 else 1
     val rows = 1 + home.sections.size + countryRows
     val focus = remember(rows) { List(rows) { FocusRequester() } }
@@ -277,6 +278,8 @@ private fun Content(
                     val channel = focused
                     LiveHero(
                         channel,
+                        nowPlaying,
+                        heroBackdrop,
                         onWatch = { channel?.let(onPlay) },
                         modifier = Modifier.onFocusChanged { if (it.hasFocus) onRow(0) },
                         watchModifier = Modifier.focusRequester(focus[0]).onDpad { key ->
@@ -302,6 +305,8 @@ private fun Content(
                         onFocused = { onRow(at) },
                         onUp = { up(at) },
                         onDown = { down(at) },
+                        // Only the focused channel's guide is loaded.
+                        nowPlayingFor = { ch -> nowPlaying.takeIf { ch.streamId == focused?.streamId } },
                     )
                 }
                 if (countryRows > 0) {
@@ -339,7 +344,6 @@ private fun Content(
 
 @Composable
 private fun Failure(
-    message: String,
     retryFocus: FocusRequester,
     onUp: () -> Unit,
     onRetry: () -> Unit,
@@ -349,7 +353,7 @@ private fun Failure(
         verticalArrangement = Arrangement.spacedBy(40.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(message, color = Tokens.Text, fontSize = 30.sp, textAlign = TextAlign.Center)
+        Text(LOAD_FAILED, color = Tokens.Text, fontSize = 30.sp, textAlign = TextAlign.Center)
         PillButton(
             "Retry",
             Modifier
