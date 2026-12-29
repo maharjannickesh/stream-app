@@ -137,47 +137,55 @@ fun CategoryScreen(
         animationSpec = if (vm.motionReduced) snap() else tween(250),
         label = "searchCrossfade",
     )
-    val showResults = searchActive || searchProgress > 0f
+    // Only the visible layer is composed, so an alpha-0 layer cannot catch a 2-D focus search:
+    // a grid edge can never land focus on a hidden browse poster, nor a rail on a hidden field.
+    // Both sit composed only mid-crossfade. Focus is moved explicitly on every toggle regardless.
+    val showBrowse = searchProgress < 1f
+    val showResults = searchProgress > 0f
+    // While a crossfade is under way the browse view must not grab focus from the search bar.
+    val browseFocusSuppressed = searchActive || searchProgress > 0f
 
     Box(Modifier.fillMaxSize().background(Tokens.Background)) {
         // The browse view, dimmed out while searching. Its focus is not grabbed then.
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - searchProgress }) {
-            when (val current = load) {
-                CategoryLoad.Loading -> {
-                    // The skeleton has nothing to focus, so the nav takes it.
-                    LaunchedEffect(Unit) {
-                        if (searchActive) return@LaunchedEffect
-                        withFrameNanos {}
-                        menuFocus.requestFocus()
+        if (showBrowse) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - searchProgress }) {
+                when (val current = load) {
+                    CategoryLoad.Loading -> {
+                        // The skeleton has nothing to focus, so the nav takes it.
+                        LaunchedEffect(Unit) {
+                            if (browseFocusSuppressed) return@LaunchedEffect
+                            withFrameNanos {}
+                            menuFocus.requestFocus()
+                        }
+                        Box(Modifier.fillMaxSize().padding(top = ContentTop)) { Skeleton() }
                     }
-                    Box(Modifier.fillMaxSize().padding(top = ContentTop)) { Skeleton() }
+                    is CategoryLoad.Failed -> {
+                        LaunchedEffect(Unit) {
+                            if (browseFocusSuppressed) return@LaunchedEffect
+                            row = ON_NAV
+                            withFrameNanos {}
+                            menuFocus.requestFocus()
+                        }
+                        SideEffect { enterContent[0] = { retryFocus.requestFocus() } }
+                        Box(Modifier.fillMaxSize().padding(top = ContentTop)) {
+                            Failure(current.message, retryFocus, onUp = { menuFocus.requestFocus() }, vm::retry)
+                        }
+                    }
+                    is CategoryLoad.Ready -> Content(
+                        vm,
+                        current.home,
+                        savedRow = row,
+                        suppressFocus = browseFocusSuppressed,
+                        onRow = { row = it },
+                        onEnter = { enterContent[0] = it },
+                        menuFocus = menuFocus,
+                        // Above the top browse row sits the search affordance, not the nav.
+                        onLeaveTop = { searchFocus.requestFocus() },
+                        onOpenTitle = onOpenTitle,
+                        onPlay = onPlay,
+                        onSeeAll = onSeeAll,
+                    )
                 }
-                is CategoryLoad.Failed -> {
-                    LaunchedEffect(Unit) {
-                        if (searchActive) return@LaunchedEffect
-                        row = ON_NAV
-                        withFrameNanos {}
-                        menuFocus.requestFocus()
-                    }
-                    SideEffect { enterContent[0] = { retryFocus.requestFocus() } }
-                    Box(Modifier.fillMaxSize().padding(top = ContentTop)) {
-                        Failure(current.message, retryFocus, onUp = { menuFocus.requestFocus() }, vm::retry)
-                    }
-                }
-                is CategoryLoad.Ready -> Content(
-                    vm,
-                    current.home,
-                    savedRow = row,
-                    searchActive = searchActive,
-                    onRow = { row = it },
-                    onEnter = { enterContent[0] = it },
-                    menuFocus = menuFocus,
-                    // Above the top browse row sits the search affordance, not the nav.
-                    onLeaveTop = { searchFocus.requestFocus() },
-                    onOpenTitle = onOpenTitle,
-                    onPlay = onPlay,
-                    onSeeAll = onSeeAll,
-                )
             }
         }
 
@@ -234,7 +242,7 @@ private fun Content(
     vm: CategoryViewModel,
     home: CategoryHome,
     savedRow: Int,
-    searchActive: Boolean,
+    suppressFocus: Boolean,
     onRow: (Int) -> Unit,
     onEnter: (() -> Unit) -> Unit,
     menuFocus: FocusRequester,
@@ -289,8 +297,9 @@ private fun Content(
 
     SideEffect { onEnter { goTo(0) } }
     LaunchedEffect(home) {
-        // Search owns focus while it is open; do not pull it onto the dimmed browse view.
-        if (searchActive) return@LaunchedEffect
+        // Search owns focus while it is open (and during the collapse crossfade, when the browse
+        // view re-enters composition); do not pull it off the search bar / magnifier.
+        if (suppressFocus) return@LaunchedEffect
         val saved = savedRow
         withFrameNanos {}
         if (saved == ON_NAV) menuFocus.requestFocus() else goTo(saved.coerceAtMost(rows - 1))
