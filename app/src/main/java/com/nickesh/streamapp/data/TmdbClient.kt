@@ -53,7 +53,8 @@ private val GENRES = mapOf(
 
 /** One page of a discover or search listing. */
 data class TitlePage(val titles: List<TitleSummary>, val page: Int, val totalPages: Int) {
-    val hasMore: Boolean get() = page < totalPages
+    // TMDB rejects pages past 500, however many it reports.
+    val hasMore: Boolean get() = page < minOf(totalPages, 500)
 }
 
 class TmdbClient(

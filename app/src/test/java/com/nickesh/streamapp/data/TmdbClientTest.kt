@@ -203,6 +203,12 @@ class TmdbClientTest {
     }
 
     @Test
+    fun hasMore_stopsAtTmdbsPageLimit() {
+        assertFalse(TitlePage(emptyList(), page = 500, totalPages = 999).hasMore)
+        assertTrue(TitlePage(emptyList(), page = 499, totalPages = 999).hasMore)
+    }
+
+    @Test
     fun search_ofSeries_encodesTheQuery_andMapsToSeries() = runTest {
         enqueuePage(page = 1, totalPages = 1)
 
