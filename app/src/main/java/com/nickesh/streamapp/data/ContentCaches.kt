@@ -5,10 +5,10 @@ import java.io.File
 /**
  * Deletes everything cached from the provider and TMDB, so that it is fetched again. Watch progress,
  * favorites and recents are the user's own and are left. Catalogs and caches made before this still
- * read but no longer write; HomeCache has no such guard, so stop whatever writes it first.
+ * read but no longer write.
  */
 fun clearContentCaches(cacheDir: File) {
-    File(cacheDir, "home_content.json").delete()
+    HomeCache.clear(cacheDir)
     ProviderCatalog.clear(cacheDir)
     LiveCatalog.clear(cacheDir)
     BrowseCache.clear(cacheDir)

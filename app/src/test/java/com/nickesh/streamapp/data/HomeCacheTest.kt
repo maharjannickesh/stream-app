@@ -4,7 +4,9 @@ import java.io.File
 import java.nio.file.Files
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 private const val DAY_MS = 24 * 60 * 60 * 1000L
@@ -72,5 +74,30 @@ class HomeCacheTest {
         time += 6 * DAY_MS
 
         assertEquals(content, cache.read())
+    }
+
+    @Test
+    fun clear_deletesTheCacheAndItsLeftover_andNothingElse() {
+        cache.write(content)
+        val leftover = File(cacheDir, "home_content.json.tmp").apply { writeText("{") }
+        val other = File(cacheDir, "resume.json").apply { writeText("[]") }
+
+        HomeCache.clear(cacheDir)
+
+        assertFalse(File(cacheDir, "home_content.json").exists())
+        assertFalse(leftover.exists())
+        assertTrue(other.exists())
+    }
+
+    @Test
+    fun cacheMadeBeforeAClear_writesNothing_butOneMadeAfterDoes() {
+        HomeCache.clear(cacheDir)
+
+        cache.write(content)
+
+        assertEquals(emptyList<String>(), cacheDir.list()!!.toList())
+        val next = HomeCache(cacheDir) { time }
+        next.write(content)
+        assertEquals(content, next.read())
     }
 }

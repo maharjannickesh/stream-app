@@ -60,6 +60,17 @@ class ContentCachesTest {
     }
 
     @Test
+    fun `a home cache made before an account change cannot write the old home back`() {
+        val before = HomeCache(folder.root)
+        fill()
+
+        clearForAccountChange(folder.root, serverChanged = false)
+        before.write(HomeContent(emptyList(), emptyList()))
+
+        assertEquals(personalFiles.sorted(), left())
+    }
+
+    @Test
     fun `clearing an empty directory does nothing`() {
         clearContentCaches(folder.root)
 

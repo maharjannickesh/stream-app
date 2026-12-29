@@ -182,12 +182,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun rebuild(new: AppConfig) {
+        // recreate() alone would keep the view models, and the old clients inside them.
+        viewModelStore.clear()
+        // After the view models, so nothing still queued in one writes old content or an old
+        // channel back.
         if (accountChanged(config, new)) {
             clearForAccountChange(applicationContext.cacheDir, serverChanged(config, new))
         }
-        // recreate() alone would keep the view models, and the old clients inside them.
-        viewModelStore.clear()
-        // After the view models, so nothing still queued in one writes an old channel back.
         if (shouldClearLiveSaves(config, new)) {
             favoritesStore.clear()
             recentsStore.clear()

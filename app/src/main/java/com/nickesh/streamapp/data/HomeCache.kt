@@ -19,7 +19,10 @@ class HomeCache(
     cacheDir: File,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
-    private val file = File(cacheDir, "home_content.json")
+    private val file = File(cacheDir, FILE_NAME)
+
+    // A cache made before a clear belongs to the old account and must not write again.
+    private val generation = synchronized(diskLock) { clears }
 
     /** Null when there is no cache, it cannot be read, or it has expired. */
     fun read(): HomeContent? {
@@ -36,15 +39,37 @@ class HomeCache(
     /** Failing to cache is not failing to load, so a write error is dropped. */
     fun write(content: HomeContent) {
         val temp = File(file.path + ".tmp")
-        try {
-            temp.outputStream().buffered().use { Json.encodeToStream(Cached(now(), content), it) }
-            // Renamed into place so a killed process never leaves half a cache.
-            if (!temp.renameTo(file)) temp.delete()
-        } catch (_: IOException) {
-            temp.delete()
+        synchronized(diskLock) {
+            if (generation != clears) return
+            try {
+                temp.outputStream().buffered().use { Json.encodeToStream(Cached(now(), content), it) }
+                // Renamed into place so a killed process never leaves half a cache.
+                if (!temp.renameTo(file)) temp.delete()
+            } catch (_: IOException) {
+                temp.delete()
+            }
         }
     }
 
     @Serializable
     private data class Cached(val builtAt: Long, val content: HomeContent)
+
+    companion object {
+        private const val FILE_NAME = "home_content.json"
+
+        // Shared by every instance: the one clearing is not the one still writing.
+        private val diskLock = Any()
+        private var clears = 0
+
+        /**
+         * Deletes the cached home, for when the account changes. Caches made before this still
+         * read but no longer write.
+         */
+        fun clear(cacheDir: File) = synchronized(diskLock) {
+            clears++
+            cacheDir.listFiles().orEmpty()
+                .filter { it.name.startsWith(FILE_NAME) }
+                .forEach { it.delete() }
+        }
+    }
 }
