@@ -16,7 +16,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -29,14 +28,13 @@ import com.nickesh.streamapp.data.NowPlaying
 import com.nickesh.streamapp.home.SlideshowHeight
 import com.nickesh.streamapp.ui.Artwork
 import com.nickesh.streamapp.ui.PillButton
-import com.nickesh.streamapp.ui.RingInset
 import com.nickesh.streamapp.ui.glass
 import com.nickesh.streamapp.ui.theme.Tokens
 
 /**
  * The top two thirds: the channel last focused. With a [backdropUrl] for its programme the art fills
  * the space; without, the channel is led by its logo. [watchModifier] carries the focus requester and
- * key handler of "Watch Live", the only thing here that takes focus.
+ * key handler of "Watch Live", [favoriteModifier] the key handler of "Favorite" beside it.
  */
 @Composable
 fun LiveHero(
@@ -44,8 +42,11 @@ fun LiveHero(
     nowPlaying: NowPlaying?,
     backdropUrl: String?,
     onWatch: () -> Unit,
+    favorite: Boolean,
+    onToggleFavorite: () -> Unit,
     modifier: Modifier = Modifier,
     watchModifier: Modifier = Modifier,
+    favoriteModifier: Modifier = Modifier,
 ) {
     Box(
         modifier
@@ -123,7 +124,11 @@ fun LiveHero(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     PillButton("▶  Watch Live", watchModifier, primary = true, onClick = onWatch)
-                    FavoritePlaceholder()
+                    PillButton(
+                        if (favorite) "★  Favorite" else "☆  Favorite",
+                        favoriteModifier,
+                        onClick = onToggleFavorite,
+                    )
                 }
             }
         }
@@ -149,20 +154,5 @@ private fun Programme(nowPlaying: NowPlaying, showNext: Boolean) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-    }
-}
-
-/** Drawn dimmed and never focusable, until favorites are wired. */
-@Composable
-private fun FavoritePlaceholder() {
-    val shape = RoundedCornerShape(Tokens.ButtonRadius)
-    Box(
-        Modifier
-            .padding(RingInset)
-            .alpha(0.4f)
-            .glass(shape)
-            .padding(horizontal = 36.dp, vertical = 12.dp),
-    ) {
-        Text("☆  Favorite", color = Tokens.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold)
     }
 }

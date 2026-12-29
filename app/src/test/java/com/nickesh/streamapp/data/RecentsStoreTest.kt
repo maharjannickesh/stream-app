@@ -80,4 +80,15 @@ class RecentsStoreTest {
         store.record(channel(1))
         assertEquals(listOf(channel(1)), store.all())
     }
+
+    @Test
+    fun clearForgetsEverything() {
+        store.clear()
+        store.record(channel(1))
+
+        store.clear()
+
+        assertFalse(file.exists())
+        assertEquals(emptyList<SavedChannel>(), store.all())
+    }
 }

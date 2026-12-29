@@ -41,6 +41,10 @@ class FavoritesStore(cacheDir: File) {
 
     @Synchronized
     fun has(streamId: Int): Boolean = file.read().any { it.streamId == streamId }
+
+    /** Forgets everything, for when the account changes: its stream ids mean nothing to another. */
+    @Synchronized
+    fun clear() = file.delete()
 }
 
 /** The channels watched lately, most recent first. Reads and writes block. */
@@ -55,11 +59,22 @@ class RecentsStore(cacheDir: File) {
 
     @Synchronized
     fun all(): List<SavedChannel> = file.read()
+
+    /** As [FavoritesStore.clear]. */
+    @Synchronized
+    fun clear() = file.delete()
 }
 
 /** A list of channels in one JSON file. Callers synchronize. */
 @OptIn(ExperimentalSerializationApi::class)
 private class ChannelFile(private val file: File) {
+    private val temp = File(file.path + ".tmp")
+
+    fun delete() {
+        temp.delete()
+        file.delete()
+    }
+
     fun read(): List<SavedChannel> = try {
         file.inputStream().buffered().use { Json.decodeFromStream<List<SavedChannel>>(it) }
     } catch (_: IOException) {
@@ -69,7 +84,6 @@ private class ChannelFile(private val file: File) {
     }
 
     fun write(channels: List<SavedChannel>) {
-        val temp = File(file.path + ".tmp")
         try {
             temp.outputStream().buffered().use { Json.encodeToStream(channels, it) }
             // Renamed into place so a killed process never leaves half a file.

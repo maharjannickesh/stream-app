@@ -36,11 +36,13 @@ import com.nickesh.streamapp.config.Config
 import com.nickesh.streamapp.data.HomeCache
 import com.nickesh.streamapp.data.HomeRepository
 import com.nickesh.streamapp.data.DEFAULT_LIVE_REGIONS
+import com.nickesh.streamapp.data.FavoritesStore
 import com.nickesh.streamapp.data.Kind
 import com.nickesh.streamapp.data.LiveCatalog
 import com.nickesh.streamapp.data.LiveRepository
 import com.nickesh.streamapp.data.PlayableTitle
 import com.nickesh.streamapp.data.ProviderCatalog
+import com.nickesh.streamapp.data.RecentsStore
 import com.nickesh.streamapp.data.Region
 import com.nickesh.streamapp.data.ResumeItem
 import com.nickesh.streamapp.data.ResumeStore
@@ -100,6 +102,9 @@ class MainActivity : ComponentActivity() {
     }
     private val nav: NavViewModel by viewModels()
     private val resumeStore by lazy { ResumeStore(applicationContext.cacheDir) }
+    // One of each: a store locks only against itself.
+    private val favoritesStore by lazy { FavoritesStore(applicationContext.cacheDir) }
+    private val recentsStore by lazy { RecentsStore(applicationContext.cacheDir) }
     private val catalog by lazy { ProviderCatalog(xtream, applicationContext.cacheDir) }
     private val titleSource by lazy {
         // A local, so the retained view models hold the client and not the activity.
@@ -168,7 +173,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun rebuild(new: AppConfig) {
-        if (accountChanged(config, new)) {
+        val newAccount = accountChanged(config, new)
+        if (newAccount) {
             // Titles and stream ids from the old account would not play on the new one.
             val stale = mutableListOf("provider_catalog.json", "home_content.json")
             // Another server numbers its streams differently; the same one keeps progress.
@@ -179,6 +185,11 @@ class MainActivity : ComponentActivity() {
         }
         // recreate() alone would keep the view models, and the old clients inside them.
         viewModelStore.clear()
+        // After the view models, so nothing still queued in one writes an old channel back.
+        if (newAccount) {
+            favoritesStore.clear()
+            recentsStore.clear()
+        }
         recreate()
     }
 
@@ -263,17 +274,23 @@ class MainActivity : ComponentActivity() {
                         onBack = back,
                     )
                 }
-                Screen.Live -> LiveScreen(
-                    vm = liveViewModel(),
-                    searchVm = liveSearchViewModel(),
-                    active = section,
-                    onSelect = navigator::selectSection,
-                    // Nothing to resume, and no seeking.
-                    onPlay = { ch -> play(xtream.liveUrl(ch.streamId), ch.name, null, true) },
-                    onOpenCountries = navigator::openCountries,
-                    onOpenCountry = navigator::openCountry,
-                    onOpenSection = navigator::openSection,
-                )
+                Screen.Live -> {
+                    val vm = liveViewModel()
+                    LiveScreen(
+                        vm = vm,
+                        searchVm = liveSearchViewModel(),
+                        active = section,
+                        onSelect = navigator::selectSection,
+                        // Nothing to resume, and no seeking.
+                        onPlay = { ch ->
+                            vm.onPlayed(ch)
+                            play(xtream.liveUrl(ch.streamId), ch.name, null, true)
+                        },
+                        onOpenCountries = navigator::openCountries,
+                        onOpenCountry = navigator::openCountry,
+                        onOpenSection = navigator::openSection,
+                    )
+                }
                 Screen.LiveCountries -> CountriesPage(
                     vm = countriesViewModel(),
                     onOpen = navigator::openCountry,
@@ -356,6 +373,9 @@ class MainActivity : ComponentActivity() {
         viewModel(key = stateKey(Screen.Live)) {
             // Locals: the view model outlives the activity.
             val repo = liveRepo
+            val favorites = favoritesStore
+            val recents = recentsStore
+            val client = xtream
             val resolver = applicationContext.contentResolver
             LiveViewModel(
                 load = { LiveHome(repo.contentSections(), repo.regions()) },
@@ -368,6 +388,12 @@ class MainActivity : ComponentActivity() {
                 },
                 nowPlayingOf = repo::nowPlaying,
                 backdropOf = repo::backdropFor,
+                loadFavorites = { favorites.all() },
+                loadRecents = { recents.all() },
+                toggleFavorite = { favorites.toggle(it) },
+                isFavorite = { favorites.has(it) },
+                recordRecent = { recents.record(it) },
+                isSecretUrl = client::isSecretUrl,
             )
         }
 

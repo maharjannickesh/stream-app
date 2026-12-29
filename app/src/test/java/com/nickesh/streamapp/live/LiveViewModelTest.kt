@@ -4,6 +4,7 @@ import com.nickesh.streamapp.data.Channel
 import com.nickesh.streamapp.data.ContentSection
 import com.nickesh.streamapp.data.NowPlaying
 import com.nickesh.streamapp.data.Region
+import com.nickesh.streamapp.data.SavedChannel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -18,6 +19,7 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -42,7 +44,7 @@ class LiveViewModelTest {
     )
 
     private fun viewModel(load: suspend () -> LiveHome = { home }) =
-        LiveViewModel(load = { loads++; load() })
+        LiveViewModel(load = { loads++; load() }, io = dispatcher)
 
     @Test
     fun loadedHomeIsReady() = runTest(dispatcher) {
@@ -108,6 +110,7 @@ class LiveViewModelTest {
         load = { home },
         nowPlayingOf = { epgAsked += it.streamId; guide(it) },
         backdropOf = { backdropAsked += it; art(it) },
+        io = dispatcher,
     )
 
     @Test
@@ -209,5 +212,111 @@ class LiveViewModelTest {
         assertNull(vm.focused.value)
         assertNull(vm.nowPlaying.value)
         assertNull(vm.heroBackdrop.value)
+    }
+
+    private val favorited = mutableListOf<SavedChannel>()
+    private val watched = mutableListOf<SavedChannel>()
+
+    private fun saved(ch: Channel, logo: String? = ch.logoUrl) =
+        SavedChannel(ch.streamId, ch.name, logo, ch.epgChannelId, ch.region, ch.categoryId)
+
+    /** Stores held in memory. [toggle] can be made to fail silently, as a full disk would. */
+    private fun shelved(
+        toggle: (SavedChannel) -> Unit = { ch ->
+            if (!favorited.removeAll { it.streamId == ch.streamId }) favorited += ch
+        },
+    ) = LiveViewModel(
+        load = { home },
+        loadFavorites = { favorited.toList() },
+        loadRecents = { watched.toList() },
+        toggleFavorite = { toggle(it) },
+        isFavorite = { id -> favorited.any { it.streamId == id } },
+        recordRecent = { watched.add(0, it) },
+        isSecretUrl = { "provider.example" in it },
+        io = dispatcher,
+    )
+
+    @Test
+    fun initLoadsFavoritesAndRecents() = runTest(dispatcher) {
+        favorited += saved(guided)
+        watched += saved(other)
+        val vm = shelved()
+        runCurrent()
+        assertEquals(listOf(saved(guided)), vm.favorites.value)
+        assertEquals(listOf(saved(other)), vm.recents.value)
+    }
+
+    @Test
+    fun toggleShowsWhatTheStoreThenHolds() = runTest(dispatcher) {
+        val vm = shelved()
+        vm.onFocus(guided)
+        runCurrent()
+
+        vm.onToggleFavorite(guided)
+        runCurrent()
+        assertEquals(listOf(saved(guided)), vm.favorites.value)
+        assertTrue(vm.heroFavorite.value)
+
+        vm.onToggleFavorite(guided)
+        runCurrent()
+        assertTrue(vm.favorites.value.isEmpty())
+        assertFalse(vm.heroFavorite.value)
+    }
+
+    @Test
+    fun aToggleThatDidNotStickChangesNothing() = runTest(dispatcher) {
+        val asked = mutableListOf<SavedChannel>()
+        val vm = shelved(toggle = { asked += it })
+        vm.onFocus(guided)
+        vm.onToggleFavorite(guided)
+        assertFalse(vm.heroFavorite.value)
+        runCurrent()
+        assertEquals(listOf(saved(guided)), asked)
+        assertTrue(vm.favorites.value.isEmpty())
+        assertFalse(vm.heroFavorite.value)
+    }
+
+    @Test
+    fun playingRecordsARecent() = runTest(dispatcher) {
+        val vm = shelved()
+        runCurrent()
+        vm.onPlayed(guided)
+        vm.onPlayed(other)
+        runCurrent()
+        assertEquals(listOf(saved(other), saved(guided)), vm.recents.value)
+    }
+
+    @Test
+    fun aLogoOnTheProviderIsNotSaved() = runTest(dispatcher) {
+        val leaking = guided.copy(logoUrl = "http://provider.example/logo.png")
+        val safe = other.copy(logoUrl = "http://img.example/logo.png")
+        val vm = shelved()
+        vm.onToggleFavorite(leaking)
+        vm.onPlayed(leaking)
+        vm.onPlayed(safe)
+        runCurrent()
+        assertEquals(listOf(saved(leaking, logo = null)), vm.favorites.value)
+        assertEquals(listOf(saved(safe), saved(leaking, logo = null)), vm.recents.value)
+    }
+
+    @Test
+    fun heroFavoriteFollowsFocus() = runTest(dispatcher) {
+        favorited += saved(guided)
+        val vm = shelved()
+        vm.onFocus(guided)
+        runCurrent()
+        assertTrue(vm.heroFavorite.value)
+
+        // At once, so one channel's star never shows beside another's name.
+        vm.onFocus(other)
+        assertFalse(vm.heroFavorite.value)
+        runCurrent()
+        assertFalse(vm.heroFavorite.value)
+
+        vm.onFocus(guided)
+        runCurrent()
+        assertTrue(vm.heroFavorite.value)
+        vm.onFocus(null)
+        assertFalse(vm.heroFavorite.value)
     }
 }

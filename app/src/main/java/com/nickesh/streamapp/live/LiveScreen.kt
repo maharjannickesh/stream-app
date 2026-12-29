@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -29,10 +29,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -71,7 +73,13 @@ private val ContentTop = 196.dp
 private val SearchBarTop = 130.dp
 
 /** Where focus is, when it is not on a row of the list. */
-private const val ON_NAV = -1
+private const val ON_NAV = ""
+
+// Rows are known by key, not position: the saved rails come and go above the sections.
+private const val HERO_ROW = "hero"
+private const val FAVORITES_ROW = "favorites"
+private const val RECENTS_ROW = "recents"
+private const val COUNTRIES_ROW = "countries"
 
 private const val LOAD_FAILED = "Couldn't load Live TV. Check your connection and try again."
 
@@ -81,8 +89,8 @@ internal val NoAutoScroll = object : BringIntoViewSpec {
 }
 
 /**
- * The Live TV landing: the focused channel up top, over a rail per kind of content and the countries,
- * with inline channel search.
+ * The Live TV landing: the focused channel up top, over the favorites and recently watched, a rail per
+ * kind of content and the countries, with inline channel search.
  */
 @Composable
 fun LiveScreen(
@@ -98,7 +106,7 @@ fun LiveScreen(
     val load by vm.state.collectAsStateWithLifecycle()
     val searchState by searchVm.state.collectAsStateWithLifecycle()
     // Saved, so coming back from the player restores focus.
-    var row by rememberSaveable { mutableIntStateOf(ON_NAV) }
+    var row by rememberSaveable { mutableStateOf(ON_NAV) }
     var searchActive by rememberSaveable { mutableStateOf(false) }
     // Which side of the search mode focus was on, so returning from the player lands back there.
     var inGrid by rememberSaveable { mutableStateOf(false) }
@@ -285,17 +293,17 @@ fun LiveScreen(
     }
 }
 
-/** Row 0 is the hero; then a row per section, then the countries. */
+/** The hero; then favorites and recents if there are any, a row per section, and the countries. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Content(
     vm: LiveViewModel,
     home: LiveHome,
-    savedRow: Int,
+    savedRow: String,
     suppressFocus: Boolean,
     listState: LazyListState,
     menuFocus: FocusRequester,
-    onRow: (Int) -> Unit,
+    onRow: (String) -> Unit,
     onEnter: (() -> Unit) -> Unit,
     onLeaveTop: () -> Unit,
     onPlay: (Channel) -> Unit,
@@ -306,27 +314,43 @@ private fun Content(
     val focused by vm.focused.collectAsStateWithLifecycle()
     val nowPlaying by vm.nowPlaying.collectAsStateWithLifecycle()
     val heroBackdrop by vm.heroBackdrop.collectAsStateWithLifecycle()
-    val countryRows = if (home.countries.isEmpty()) 0 else 1
-    val rows = 1 + home.sections.size + countryRows
-    val focus = remember(rows) { List(rows) { FocusRequester() } }
+    val heroFavorite by vm.heroFavorite.collectAsStateWithLifecycle()
+    val savedFavorites by vm.favorites.collectAsStateWithLifecycle()
+    val savedRecents by vm.recents.collectAsStateWithLifecycle()
+    val favorites = remember(savedFavorites) { savedFavorites.map { it.toChannel() } }
+    val recents = remember(savedRecents) { savedRecents.map { it.toChannel() } }
+    val rows = buildList {
+        add(HERO_ROW)
+        if (favorites.isNotEmpty()) add(FAVORITES_ROW)
+        if (recents.isNotEmpty()) add(RECENTS_ROW)
+        home.sections.forEach { add(sectionRow(it.type)) }
+        if (home.countries.isNotEmpty()) add(COUNTRIES_ROW)
+    }
+    // Read when a key is pressed, which may be after the rows have changed.
+    val currentRows by rememberUpdatedState(rows)
+    val requesters = remember { mutableMapOf<String, FocusRequester>() }
+    fun focusOf(row: String) = requesters.getOrPut(row) { FocusRequester() }
     val scope = rememberCoroutineScope()
     var move by remember { mutableStateOf<Job?>(null) }
-    var target by remember { mutableIntStateOf(0) }
+    var target by remember { mutableStateOf(ON_NAV) }
     val railInset = with(LocalDensity.current) { ContentTop.roundToPx() }
 
     // The hero has nothing to focus until a channel has been shown in it.
     fun heroEmpty() = vm.focused.value == null
 
     // Brings a row into place and only then focuses it, as it may not have been composed.
-    fun goTo(wanted: Int) {
-        val row = if (wanted == 0 && heroEmpty()) 1 else wanted
+    fun goTo(wanted: String) {
+        // A row that has gone since it was saved counts as the top.
+        val known = wanted.takeIf { it in currentRows } ?: HERO_ROW
+        val row = if (known == HERO_ROW && heroEmpty()) currentRows.getOrElse(1) { HERO_ROW } else known
         // A held key asks again before the move is done; restarting it would never finish.
         if (move?.isActive == true && target == row) return
         target = row
         move?.cancel()
+        val at = currentRows.indexOf(row)
         // The first rail fits under the hero, so the list stays at the top and the two show together.
-        val item = if (row <= 1) 0 else row
-        val offset = if (row <= 1) 0 else -railInset
+        val item = if (at <= 1) 0 else at
+        val offset = if (at <= 1) 0 else -railInset
         move = scope.launch {
             if (vm.motionReduced) {
                 listState.scrollToItem(item, offset)
@@ -334,28 +358,46 @@ private fun Content(
                 listState.animateScrollToItem(item, offset)
             }
             withFrameNanos {}
-            focus[row].requestFocus()
+            focusOf(row).requestFocus()
         }
     }
 
-    fun up(from: Int) {
-        if (from > 1 || (from == 1 && !heroEmpty())) return goTo(from - 1)
+    fun up(from: String) {
+        val at = currentRows.indexOf(from)
+        if (at > 1 || (at == 1 && !heroEmpty())) return goTo(currentRows[at - 1])
         // A move still under way would take focus back off the affordance.
         move?.cancel()
         onLeaveTop()
     }
 
-    fun down(from: Int) {
-        if (from < rows - 1) goTo(from + 1)
+    fun down(from: String) {
+        currentRows.getOrNull(currentRows.indexOf(from) + 1)?.let(::goTo)
     }
 
-    SideEffect { onEnter { goTo(0) } }
+    SideEffect { onEnter { goTo(HERO_ROW) } }
     LaunchedEffect(home) {
         // Search owns focus while it is open, and during the collapse.
         if (suppressFocus) return@LaunchedEffect
         val saved = savedRow
         withFrameNanos {}
-        if (saved == ON_NAV) menuFocus.requestFocus() else goTo(saved.coerceAtMost(rows - 1))
+        if (saved == ON_NAV) menuFocus.requestFocus() else goTo(saved)
+    }
+
+    // A rail of saved channels: all of them, as there is no See all.
+    @Composable
+    fun SavedRail(row: String, title: String, channels: List<Channel>) {
+        ChannelRail(
+            title,
+            channels,
+            onFocusChannel = vm::onFocus,
+            onClickChannel = onPlay,
+            entryFocus = focusOf(row),
+            onFocused = { onRow(row) },
+            onUp = { up(row) },
+            onDown = { down(row) },
+            limit = channels.size,
+            nowPlayingFor = { ch -> nowPlaying.takeIf { ch.streamId == focused?.streamId } },
+        )
     }
 
     // Off at the top, so the hero shows behind the nav; on once rows have scrolled up under it.
@@ -377,52 +419,74 @@ private fun Content(
                 contentPadding = PaddingValues(bottom = Tokens.SafeV),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                item(key = "hero") {
+                item(key = HERO_ROW) {
                     val channel = focused
                     LiveHero(
                         channel,
                         nowPlaying,
                         heroBackdrop,
                         onWatch = { channel?.let(onPlay) },
-                        modifier = Modifier.onFocusChanged { if (it.hasFocus) onRow(0) },
-                        watchModifier = Modifier.focusRequester(focus[0]).onDpad { key ->
+                        favorite = heroFavorite,
+                        onToggleFavorite = { channel?.let(vm::onToggleFavorite) },
+                        modifier = Modifier.onFocusChanged { if (it.hasFocus) onRow(HERO_ROW) },
+                        watchModifier = Modifier.focusRequester(focusOf(HERO_ROW)).onDpad { key ->
                             when (key) {
-                                Key.DirectionUp -> true.also { up(0) }
-                                Key.DirectionDown -> true.also { down(0) }
-                                // Nothing is beside it.
-                                Key.DirectionLeft, Key.DirectionRight -> true
+                                Key.DirectionUp -> true.also { up(HERO_ROW) }
+                                Key.DirectionDown -> true.also { down(HERO_ROW) }
+                                // Nothing is to its left.
+                                Key.DirectionLeft -> true
+                                else -> false
+                            }
+                        },
+                        favoriteModifier = Modifier.onDpad { key ->
+                            when (key) {
+                                Key.DirectionUp -> true.also { up(HERO_ROW) }
+                                Key.DirectionDown -> true.also { down(HERO_ROW) }
+                                // Nothing is to its right.
+                                Key.DirectionRight -> true
                                 else -> false
                             }
                         },
                     )
                 }
-                itemsIndexed(home.sections, key = { _, s -> "section-${s.type}" }) { i, section ->
-                    val at = 1 + i
+                if (favorites.isNotEmpty()) {
+                    item(key = FAVORITES_ROW) { SavedRail(FAVORITES_ROW, "Favorites", favorites) }
+                }
+                if (recents.isNotEmpty()) {
+                    item(key = RECENTS_ROW) {
+                        // Starts afresh when something newer is first, so focus lands on what was just
+                        // watched and not on whatever has taken its old place.
+                        key(recents.first().streamId) {
+                            SavedRail(RECENTS_ROW, "Recently watched", recents)
+                        }
+                    }
+                }
+                items(home.sections, key = { sectionRow(it.type) }) { section ->
+                    val row = sectionRow(section.type)
                     ChannelRail(
                         section.type,
                         section.channels,
                         onFocusChannel = vm::onFocus,
                         onClickChannel = onPlay,
                         onSeeAll = { onOpenSection(section.type) },
-                        entryFocus = focus[at],
-                        onFocused = { onRow(at) },
-                        onUp = { up(at) },
-                        onDown = { down(at) },
+                        entryFocus = focusOf(row),
+                        onFocused = { onRow(row) },
+                        onUp = { up(row) },
+                        onDown = { down(row) },
                         // Only the focused channel's guide is loaded.
                         nowPlayingFor = { ch -> nowPlaying.takeIf { ch.streamId == focused?.streamId } },
                     )
                 }
-                if (countryRows > 0) {
-                    item(key = "countries") {
-                        val at = rows - 1
+                if (home.countries.isNotEmpty()) {
+                    item(key = COUNTRIES_ROW) {
                         CountryRail(
                             home.countries,
                             onOpen = { onOpenCountry(it.code) },
                             onSeeAll = onOpenCountries,
-                            entryFocus = focus[at],
-                            onFocused = { onRow(at) },
-                            onUp = { up(at) },
-                            onDown = { down(at) },
+                            entryFocus = focusOf(COUNTRIES_ROW),
+                            onFocused = { onRow(COUNTRIES_ROW) },
+                            onUp = { up(COUNTRIES_ROW) },
+                            onDown = { down(COUNTRIES_ROW) },
                         )
                     }
                 }
@@ -444,6 +508,8 @@ private fun Content(
         )
     }
 }
+
+private fun sectionRow(type: String) = "section-$type"
 
 @Composable
 private fun Failure(
