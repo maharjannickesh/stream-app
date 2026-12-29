@@ -38,6 +38,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.nickesh.streamapp.config.AppConfig
 import com.nickesh.streamapp.config.Config
+import com.nickesh.streamapp.data.AdultGate
 import com.nickesh.streamapp.data.BrowseCache
 import com.nickesh.streamapp.data.CatalogIndex
 import com.nickesh.streamapp.data.Channel
@@ -81,11 +82,14 @@ import com.nickesh.streamapp.nav.Navigator
 import com.nickesh.streamapp.nav.Screen
 import com.nickesh.streamapp.nav.sectionOf
 import com.nickesh.streamapp.player.PlayerScreen
+import com.nickesh.streamapp.refresh.Notice
+import com.nickesh.streamapp.refresh.NoticePill
 import com.nickesh.streamapp.refresh.PROACTIVE_THRESHOLD_MS
 import com.nickesh.streamapp.refresh.RefreshChime
 import com.nickesh.streamapp.refresh.RefreshDonePill
 import com.nickesh.streamapp.refresh.RefreshState
 import com.nickesh.streamapp.refresh.RefreshViewModel
+import com.nickesh.streamapp.refresh.gateNotices
 import com.nickesh.streamapp.refresh.shouldRefreshOnResume
 import com.nickesh.streamapp.services.CategoryScreen
 import com.nickesh.streamapp.services.CategoryViewModel
@@ -284,17 +288,21 @@ class MainActivity : ComponentActivity() {
         DisposableEffect(chime) { onDispose { chime.release() } }
         RefreshDonePill(
             outcomes = refreshVm.manualOutcome,
-            reduceMotion = {
-                Settings.Global.getFloat(
-                    contentResolver,
-                    Settings.Global.ANIMATOR_DURATION_SCALE,
-                    1f,
-                ) == 0f
-            },
+            reduceMotion = ::reduceMotion,
             onOutcome = chime::play,
             modifier = modifier,
         )
     }
+
+    /** Confirms each change of the gate, in the same pill as a refresh's result. */
+    @Composable
+    private fun GateResult(modifier: Modifier = Modifier) {
+        val notices = remember { gateNotices(AdultGate.unlocked) }
+        NoticePill(notices, ::reduceMotion, modifier) { Notice(it, ring = it.color) }
+    }
+
+    private fun reduceMotion(): Boolean =
+        Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
 
     /**
      * Draws only the top of the stack. A covered screen leaves the composition, which is what stops
@@ -464,9 +472,10 @@ class MainActivity : ComponentActivity() {
                 )
             }
             // Just under the Settings gear.
-            RefreshResult(
-                Modifier.align(Alignment.TopEnd).padding(end = Tokens.SafeH, top = NavHeight),
-            )
+            val corner =
+                Modifier.align(Alignment.TopEnd).padding(end = Tokens.SafeH, top = NavHeight)
+            RefreshResult(corner)
+            GateResult(corner)
         }
     }
 
