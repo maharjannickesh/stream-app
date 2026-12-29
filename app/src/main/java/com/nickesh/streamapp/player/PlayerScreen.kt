@@ -91,7 +91,7 @@ private val wyzie by lazy { WyzieClient(OkHttpClient()) }
 /**
  * A stand-in player with Media3's own controls. [url] carries the provider password. With a
  * [resume] item, playback starts where it was left and the place is saved as it goes. With one and
- * a Wyzie key, the controls also get a subtitles button.
+ * a Wyzie key, the controls also get a subtitles button. A [live] stream gets no seek controls.
  */
 @kotlin.OptIn(ExperimentalComposeUiApi::class)
 @OptIn(UnstableApi::class)
@@ -102,6 +102,7 @@ fun PlayerScreen(
     resume: ResumeItem?,
     store: ResumeStore,
     onExit: () -> Unit,
+    live: Boolean = false,
 ) {
     val context = LocalContext.current
     val player = remember(url) {
@@ -238,6 +239,7 @@ fun PlayerScreen(
                     isFocusableInTouchMode = true
                     post { requestFocus() }
                     if (subtitlesFor != null) addSubtitlesButton { openPicker() }
+                    if (live) hideSeekControls()
                     playerView = this
                 }
             },
@@ -399,6 +401,19 @@ private fun Player.selectAddedSubtitle(tracks: Tracks) {
     trackSelectionParameters = trackSelectionParameters.buildUpon()
         .setOverrideForType(TrackSelectionOverride(added.mediaTrackGroup, 0))
         .build()
+}
+
+/** A live stream has no length or place in it, so nothing to scrub, skip or time. */
+@OptIn(UnstableApi::class)
+private fun PlayerView.hideSeekControls() {
+    setShowRewindButton(false)
+    setShowFastForwardButton(false)
+    setShowPreviousButton(false)
+    setShowNextButton(false)
+    // No setters for these. The controller does not set their visibility again itself.
+    listOf(androidx.media3.ui.R.id.exo_progress, androidx.media3.ui.R.id.exo_time).forEach {
+        findViewById<View>(it)?.visibility = View.GONE
+    }
 }
 
 /** A CC button among the controls' own, where the remote can reach it. */

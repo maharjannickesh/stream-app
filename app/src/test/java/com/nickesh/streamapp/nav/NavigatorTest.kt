@@ -49,7 +49,7 @@ class NavigatorTest {
         navigator.pop()
         navigator.pop()
 
-        assertEquals(listOf(Screen.Placeholder(MenuItem.LIVE_TV)), navigator.stack.value)
+        assertEquals(listOf(Screen.Live), navigator.stack.value)
     }
 
     @Test

@@ -31,6 +31,8 @@ class LiveCatalog(
 ) {
     // One lock per file, so different categories can load at the same time.
     private val locks = ConcurrentHashMap<String, Mutex>()
+    // A catalog made before a clear belongs to the old account and must not write again.
+    private val generation = synchronized(diskLock) { clears }
 
     suspend fun categories(): List<LiveCategory> =
         cached(CATEGORIES_FILE, LiveCategory.serializer()) { client.liveCategories() }
@@ -76,14 +78,17 @@ class LiveCatalog(
     /** Failing to cache is not failing to load, so a write error is dropped. */
     private fun <T> write(file: File, serializer: KSerializer<Cached<T>>, items: List<T>) {
         val temp = File(file.path + ".tmp")
-        try {
-            temp.outputStream().buffered().use {
-                Json.encodeToStream(serializer, Cached(now(), items), it)
+        synchronized(diskLock) {
+            if (generation != clears) return
+            try {
+                temp.outputStream().buffered().use {
+                    Json.encodeToStream(serializer, Cached(now(), items), it)
+                }
+                // Renamed into place so a killed process never leaves half a cache.
+                if (!temp.renameTo(file)) temp.delete()
+            } catch (_: IOException) {
+                temp.delete()
             }
-            // Renamed into place so a killed process never leaves half a cache.
-            if (!temp.renameTo(file)) temp.delete()
-        } catch (_: IOException) {
-            temp.delete()
         }
     }
 
@@ -91,10 +96,20 @@ class LiveCatalog(
     private data class Cached<T>(val fetchedAt: Long, val items: List<T>)
 
     companion object {
-        /** Deletes everything cached here, for when the account changes. */
-        fun clear(cacheDir: File) {
+        // Shared by every instance: the one clearing is not the one still fetching.
+        private val diskLock = Any()
+        private var clears = 0
+
+        /**
+         * Deletes everything cached here, for when the account changes. Catalogs made before this
+         * still fetch but no longer write.
+         */
+        fun clear(cacheDir: File) = synchronized(diskLock) {
+            clears++
             cacheDir.listFiles().orEmpty()
-                .filter { it.name == CATEGORIES_FILE || it.name.startsWith(CHANNELS_PREFIX) }
+                .filter {
+                    it.name.startsWith(CATEGORIES_FILE) || it.name.startsWith(CHANNELS_PREFIX)
+                }
                 .forEach { it.delete() }
         }
     }

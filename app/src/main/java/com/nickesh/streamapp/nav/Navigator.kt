@@ -18,8 +18,20 @@ sealed interface Screen {
     /** The base of the Movies and Series sections. */
     data class Category(val kind: Kind) : Screen
     data class Genre(val kind: Kind, val genreId: Int, val name: String) : Screen
-    /** [resume] is what progress is saved under; null saves none. */
-    data class Player(val url: String, val label: String, val resume: ResumeItem?) : Screen {
+    /** The base of the Live TV section. */
+    object Live : Screen
+    /** Every region, as a grid. */
+    object LiveCountries : Screen
+    data class LiveCountry(val region: String) : Screen
+    /** All of one kind of live content, such as sports. */
+    data class LiveSection(val type: String) : Screen
+    /** [resume] is what progress is saved under; null saves none. A [live] stream has no seeking. */
+    data class Player(
+        val url: String,
+        val label: String,
+        val resume: ResumeItem?,
+        val live: Boolean = false,
+    ) : Screen {
         // The url carries the provider password.
         override fun toString() = "Player(label=$label)"
     }
@@ -31,6 +43,8 @@ fun sectionOf(screen: Screen): MenuItem? = when (screen) {
     is Screen.Placeholder -> screen.item
     is Screen.Category -> screen.kind.section
     is Screen.Genre -> screen.kind.section
+    Screen.Live, Screen.LiveCountries, is Screen.LiveCountry, is Screen.LiveSection ->
+        MenuItem.LIVE_TV
     is Screen.Title, is Screen.Player, Screen.Settings, Screen.Setup -> null
 }
 
@@ -58,12 +72,19 @@ class Navigator {
             MenuItem.HOME -> Screen.Home
             MenuItem.MOVIES -> Screen.Category(Kind.MOVIE)
             MenuItem.SERIES -> Screen.Category(Kind.SERIES)
+            MenuItem.LIVE_TV -> Screen.Live
             else -> Screen.Placeholder(item)
         }
         _stack.value = listOf(base)
     }
 
     fun openGenre(kind: Kind, id: Int, name: String) = push(Screen.Genre(kind, id, name))
+
+    fun openCountries() = push(Screen.LiveCountries)
+
+    fun openCountry(region: String) = push(Screen.LiveCountry(region))
+
+    fun openSection(type: String) = push(Screen.LiveSection(type))
 
     /** False when only the section is left, which is never removed. */
     fun pop(): Boolean {

@@ -140,4 +140,27 @@ class LiveCatalogTest {
 
         assertEquals(listOf("resume.json"), folder.root.list()!!.toList())
     }
+
+    @Test
+    fun `clear removes half-written files too`() {
+        file("live_categories.json.tmp").writeText("x")
+        file("live_ch_12.json.tmp").writeText("x")
+
+        LiveCatalog.clear(folder.root)
+
+        assertEquals(emptyList<String>(), folder.root.list()!!.toList())
+    }
+
+    @Test
+    fun `a catalog made before a clear writes nothing after it`() = runTest {
+        enqueue(categories)
+        enqueue("[]")
+        val old = catalog()
+
+        LiveCatalog.clear(folder.root)
+        old.categories()
+        old.channels("12")
+
+        assertEquals(emptyList<String>(), folder.root.list()!!.toList())
+    }
 }

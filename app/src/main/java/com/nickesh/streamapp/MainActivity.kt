@@ -35,7 +35,10 @@ import com.nickesh.streamapp.config.AppConfig
 import com.nickesh.streamapp.config.Config
 import com.nickesh.streamapp.data.HomeCache
 import com.nickesh.streamapp.data.HomeRepository
+import com.nickesh.streamapp.data.DEFAULT_LIVE_REGIONS
 import com.nickesh.streamapp.data.Kind
+import com.nickesh.streamapp.data.LiveCatalog
+import com.nickesh.streamapp.data.LiveRepository
 import com.nickesh.streamapp.data.PlayableTitle
 import com.nickesh.streamapp.data.ProviderCatalog
 import com.nickesh.streamapp.data.ResumeItem
@@ -48,6 +51,7 @@ import com.nickesh.streamapp.data.movieResume
 import com.nickesh.streamapp.home.HomeScreen
 import com.nickesh.streamapp.home.HomeViewModel
 import com.nickesh.streamapp.home.MenuItem
+import com.nickesh.streamapp.live.LiveScreen
 import com.nickesh.streamapp.nav.Navigator
 import com.nickesh.streamapp.nav.Screen
 import com.nickesh.streamapp.nav.sectionOf
@@ -86,19 +90,30 @@ class MainActivity : ComponentActivity() {
     private val nav: NavViewModel by viewModels()
     private val resumeStore by lazy { ResumeStore(applicationContext.cacheDir) }
     private val catalog by lazy { ProviderCatalog(xtream, applicationContext.cacheDir) }
-    // Per activity, so a rebuild for another account drops the matcher it has cached.
-    private val services by lazy {
-        // Locals, so the retained view models hold the clients and not the activity.
+    private val titleSource by lazy {
+        // A local, so the retained view models hold the client and not the activity.
         val client = tmdb
-        val cat = catalog
-        val source = object : TitleSource {
+        object : TitleSource {
             override suspend fun trending(kind: Kind) = client.trending(kind)
             override suspend fun discover(kind: Kind, genreId: Int, page: Int) =
                 client.discover(kind, genreId, page)
             override suspend fun search(kind: Kind, query: String, page: Int) =
                 client.search(kind, query, page)
         }
-        ServicesRepository(source, entriesProvider = { cat.entries() })
+    }
+    // Per activity, so a rebuild for another account drops the matcher it has cached.
+    private val services by lazy {
+        val cat = catalog
+        ServicesRepository(titleSource, entriesProvider = { cat.entries() })
+    }
+    private val liveCatalog by lazy { LiveCatalog(xtream, applicationContext.cacheDir) }
+    private val liveRepo by lazy {
+        // Locals, as above.
+        val client = xtream
+        val cat = liveCatalog
+        LiveRepository(cat, client, titleSource) {
+            Config.current().liveRegions.ifEmpty { DEFAULT_LIVE_REGIONS }
+        }
     }
     private val home: HomeViewModel by viewModels {
         viewModelFactory {
@@ -148,6 +163,8 @@ class MainActivity : ComponentActivity() {
             // Another server numbers its streams differently; the same one keeps progress.
             if (serverChanged(config, new)) stale += "resume.json"
             stale.forEach { File(applicationContext.cacheDir, it).delete() }
+            // Also stops a fetch still in flight from writing the old account's channels back.
+            LiveCatalog.clear(applicationContext.cacheDir)
         }
         // recreate() alone would keep the view models, and the old clients inside them.
         viewModelStore.clear()
@@ -170,14 +187,18 @@ class MainActivity : ComponentActivity() {
         val open = { title: PlayableTitle -> navigator.push(Screen.Title(title)) }
 
         val back: () -> Unit = { if (navigator.pop()) saved.removeState(stateKey(top)) }
-        val play = { url: String, label: String, resume: ResumeItem? ->
-            navigator.push(Screen.Player(url, label, resume))
+        val play = { url: String, label: String, resume: ResumeItem?, live: Boolean ->
+            navigator.push(Screen.Player(url, label, resume, live))
+        }
+        // Films and episodes, which can be sought.
+        val playVod = { url: String, label: String, resume: ResumeItem? ->
+            play(url, label, resume, false)
         }
         // The slideshow's Play. A series has no one thing to play, so it opens its page.
         val playSlide = { title: PlayableTitle ->
             when (title.summary.kind) {
                 Kind.MOVIE -> title.sources.firstOrNull()
-                    ?.let { play(xtream.movieUrl(it), title.summary.title, movieResume(title.summary, it)) }
+                    ?.let { playVod(xtream.movieUrl(it), title.summary.title, movieResume(title.summary, it)) }
                     ?: Unit
                 Kind.SERIES -> open(title)
             }
@@ -194,7 +215,7 @@ class MainActivity : ComponentActivity() {
                     onOpenTitle = open,
                     onPlay = playSlide,
                     onResume = { item ->
-                        play(xtream.resumeUrl(item.kind, item.streamId, item.container), item.title, item)
+                        playVod(xtream.resumeUrl(item.kind, item.streamId, item.container), item.title, item)
                     },
                     active = section,
                     onSelect = navigator::selectSection,
@@ -202,7 +223,7 @@ class MainActivity : ComponentActivity() {
                 Screen.Settings -> SettingsScreen(http, onSelect = navigator::selectSection)
                 Screen.Setup -> SetupScreen(http)
                 is Screen.Title -> key(stateKey(top)) {
-                    TitleScreen(titleViewModel(top.title), onPlay = play, onTrailer = ::openTrailer)
+                    TitleScreen(titleViewModel(top.title), onPlay = playVod, onTrailer = ::openTrailer)
                 }
                 is Screen.Placeholder -> PlaceholderScreen(
                     active = section,
@@ -231,8 +252,17 @@ class MainActivity : ComponentActivity() {
                         onBack = back,
                     )
                 }
-                is Screen.Player ->
-                    PlayerScreen(top.url, top.label, top.resume, resumeStore, onExit = back)
+                // One stub for all four until their screens are built.
+                Screen.Live, Screen.LiveCountries, is Screen.LiveCountry, is Screen.LiveSection ->
+                    LiveScreen(active = section, onSelect = navigator::selectSection)
+                is Screen.Player -> PlayerScreen(
+                    top.url,
+                    top.label,
+                    top.resume,
+                    resumeStore,
+                    onExit = back,
+                    live = top.live,
+                )
             }
         }
     }
@@ -300,6 +330,10 @@ private fun stateKey(screen: Screen): String = when (screen) {
     is Screen.Genre -> "genre-${screen.kind}-${screen.genreId}"
     Screen.Settings -> "settings"
     Screen.Setup -> "setup"
+    Screen.Live -> "live"
+    Screen.LiveCountries -> "live-countries"
+    is Screen.LiveCountry -> "live-country-${screen.region}"
+    is Screen.LiveSection -> "live-section-${screen.type}"
     is Screen.Player -> "player"
 }
 
