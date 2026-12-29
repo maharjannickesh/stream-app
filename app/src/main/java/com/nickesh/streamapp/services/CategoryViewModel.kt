@@ -18,11 +18,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -39,7 +36,7 @@ sealed interface CategoryLoad {
 }
 
 /** How a refresh the user asked for turned out. */
-enum class RefreshOutcome { UPDATED, NO_CHANGES, FAILED }
+enum class RefreshOutcome { UPDATED, FAILED }
 
 /**
  * The Movies or Series page and which hero slide is up. The cached page is shown at once and brought
@@ -70,20 +67,9 @@ class CategoryViewModel(
     /** Bumped by a manual step, to give the new slide its full time. */
     private val steps = MutableStateFlow(0)
 
-    // No replay: an outcome nobody is there to see is dropped.
-    private val _refreshResult = MutableSharedFlow<RefreshOutcome>(extraBufferCapacity = 1)
-    /** One outcome for each refresh the user asked for. */
-    val refreshResult: SharedFlow<RefreshOutcome> = _refreshResult.asSharedFlow()
-
-    private val _refreshing = MutableStateFlow(false)
-    /** True while a refresh the user asked for has yet to report. */
-    val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
-
     private var loadJob: Job? = null
     private var refreshJob: Job? = null
     private var libraryGeneration = 0
-    /** Whether the refresh under way was asked for, and so has to say how it went. */
-    private var reportRefresh = false
 
     val motionReduced: Boolean get() = reduceMotion()
 
@@ -113,22 +99,14 @@ class CategoryViewModel(
         steps.update { it + 1 }
     }
 
-    /** Fetches the section afresh, leaving what is on screen up meanwhile. */
-    fun refresh() {
-        reportRefresh = true
-        _refreshing.value = true
-        startRefresh()
-    }
-
     /**
-     * Brings the page up to library [generation], saying nothing about how it went. Asking again
-     * for the same one does nothing.
+     * Brings the page up to library [generation], leaving what is on screen up meanwhile and saying
+     * nothing about how it went. Asking again for the same one does nothing.
      */
     fun refreshLibrary(generation: Int) {
         if (generation == libraryGeneration) return
         libraryGeneration = generation
-        // One still running may be matching against the library this one replaces. A refresh the
-        // user asked for is still reported, by the run that takes its place.
+        // One still running may be matching against the library this one replaces.
         refreshJob?.cancel()
         startRefresh()
     }
@@ -196,40 +174,32 @@ class CategoryViewModel(
         }
     }
 
-    /** One at a time: asking again while one runs shares its outcome. */
+    /** One at a time: asking again while one runs does nothing. */
     private fun startRefresh() {
         if (refreshJob?.isActive == true) return
         refreshJob = viewModelScope.launch {
             // A first load still under way finishes first, so it cannot overwrite the fresher page.
             loadJob?.join()
-            val outcome = runRefresh()
-            if (reportRefresh) {
-                reportRefresh = false
-                _refreshing.value = false
-                _refreshResult.emit(outcome)
-            }
+            runRefresh()
         }
     }
 
-    private suspend fun runRefresh(): RefreshOutcome {
+    /** A failed or partial result leaves the page and its cache as they were. */
+    private suspend fun runRefresh() {
         val fresh = try {
             refreshHome(kind)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             warn("Refresh failed", e)
-            return RefreshOutcome.FAILED
+            return
         }
         // Left the screen while a call that cannot be interrupted was finishing.
         currentCoroutineContext().ensureActive()
         val old = (_state.value as? CategoryLoad.Ready)?.home
-        if (fresh.isEmpty() || (old != null && fresh.isMissingPartOf(old))) {
-            return RefreshOutcome.FAILED
-        }
-        val unchanged = old != null && old.titleIds() == fresh.titleIds()
+        if (fresh.isEmpty() || (old != null && fresh.isMissingPartOf(old))) return
         show(fresh)
         save(fresh)
-        return if (unchanged) RefreshOutcome.NO_CHANGES else RefreshOutcome.UPDATED
     }
 
     /** Puts [home] on screen, staying on the same slide if it is still there. */
@@ -252,9 +222,6 @@ class CategoryViewModel(
         val ids = rails.mapTo(mutableSetOf()) { it.id }
         return (hero.isEmpty() && old.hero.isNotEmpty()) || old.rails.any { it.id !in ids }
     }
-
-    private fun CategoryHome.titleIds(): Set<TitleKey> =
-        (hero + rails.flatMap { it.titles }).mapTo(mutableSetOf()) { it.key }
 
     private fun failureMessage(): String {
         val what = if (kind == Kind.MOVIE) "movies" else "series"

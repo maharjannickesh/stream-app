@@ -98,14 +98,6 @@ class CategoryViewModelTest {
 
     private fun rail(id: Int, vararg titles: Int) = GenreRail(id, "Rail $id", titles.map(::title))
 
-    private fun TestScope.outcomesOf(vm: CategoryViewModel): List<RefreshOutcome> {
-        val seen = mutableListOf<RefreshOutcome>()
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-            vm.refreshResult.collect { seen += it }
-        }
-        return seen
-    }
-
     /** True if the cache on disk was written at [at] or later. */
     private fun writtenSince(at: Long): Boolean =
         BrowseCache(folder.root) { at + DAY_MS }.read(Kind.MOVIE) != null
@@ -221,7 +213,6 @@ class CategoryViewModelTest {
         cache().write(Kind.MOVIE, home(1, 2))
         val gate = CompletableDeferred<CategoryHome>()
         val vm = viewModel(refresh = { gate.await() })
-        val outcomes = outcomesOf(vm)
         runCurrent()
         assertEquals(CategoryLoad.Ready(home(1, 2)), vm.state.value)
         assertEquals(1, refreshes)
@@ -231,7 +222,6 @@ class CategoryViewModelTest {
         runCurrent()
         assertEquals(CategoryLoad.Ready(home(3, 4)), vm.state.value)
         assertEquals(home(3, 4), cache().read(Kind.MOVIE))
-        assertTrue(outcomes.isEmpty()) // Nobody asked.
     }
 
     @Test
@@ -273,32 +263,28 @@ class CategoryViewModelTest {
     }
 
     @Test
-    fun refreshWithOtherTitles_isUpdated_andKeepsTheSlide() = runTest(dispatcher) {
+    fun libraryRefreshReplacesThePage_andKeepsTheSlide() = runTest(dispatcher) {
         cache().write(Kind.MOVIE, home(1, 2))
         var result = home(1, 2)
         val vm = viewModel(refresh = { result })
-        val outcomes = outcomesOf(vm)
         runCurrent()
         vm.stepHero(1) // Title 2.
         result = home(2, 5)
-        vm.refresh()
+        vm.refreshLibrary(1)
         runCurrent()
-        assertEquals(listOf(RefreshOutcome.UPDATED), outcomes)
         assertEquals(CategoryLoad.Ready(home(2, 5)), vm.state.value)
         assertEquals(0, vm.heroIndex.value)
         assertEquals(home(2, 5), cache().read(Kind.MOVIE))
     }
 
     @Test
-    fun refreshWithTheSameTitles_isNoChanges_andStillAdvancesTheCache() = runTest(dispatcher) {
+    fun libraryRefreshWithTheSameTitles_stillAdvancesTheCache() = runTest(dispatcher) {
         cache().write(Kind.MOVIE, home(1, 2))
         val vm = viewModel(refresh = { home(1, 2) })
-        val outcomes = outcomesOf(vm)
         runCurrent()
         clock = 5000
-        vm.refresh()
+        vm.refreshLibrary(1)
         runCurrent()
-        assertEquals(listOf(RefreshOutcome.NO_CHANGES), outcomes)
         assertTrue(writtenSince(5000))
     }
 
@@ -307,82 +293,77 @@ class CategoryViewModelTest {
         cache().write(Kind.MOVIE, good)
         clock = 5000
         val vm = viewModel(refresh = refresh)
-        val outcomes = outcomesOf(vm)
         runCurrent() // The background refresh.
-        vm.refresh()
+        vm.refreshLibrary(1)
         runCurrent()
-        assertEquals(listOf(RefreshOutcome.FAILED), outcomes)
+        assertEquals(2, refreshes)
         assertEquals(CategoryLoad.Ready(good), vm.state.value)
         assertEquals(good, cache().read(Kind.MOVIE))
         assertFalse(writtenSince(5000))
     }
 
     @Test
-    fun emptyRefreshIsFailed_andKeepsTheCache() =
+    fun emptyRefresh_keepsTheCache() =
         refreshThatDoesNotCount { CategoryHome(emptyList(), emptyList()) }
 
     @Test
-    fun throwingRefreshIsFailed_andKeepsTheCache() = refreshThatDoesNotCount { error("offline") }
+    fun throwingRefresh_keepsTheCache() = refreshThatDoesNotCount { error("offline") }
 
     @Test
-    fun refreshMissingARailIsFailed_andKeepsTheCache() =
+    fun refreshMissingARail_keepsTheCache() =
         refreshThatDoesNotCount { CategoryHome(listOf(title(1)), listOf(rail(28, 100))) }
 
     @Test
-    fun refreshMissingTheHeroIsFailed_andKeepsTheCache() = refreshThatDoesNotCount {
+    fun refreshMissingTheHero_keepsTheCache() = refreshThatDoesNotCount {
         CategoryHome(emptyList(), listOf(rail(28, 100), rail(35, 200)))
     }
 
     @Test
-    fun refreshDuringTheBackgroundOne_sharesIt() = runTest(dispatcher) {
+    fun aNewLibraryReplacesTheRunningRefresh_andTheSameOneDoesNothing() = runTest(dispatcher) {
         cache().write(Kind.MOVIE, home(1))
-        val gate = CompletableDeferred<CategoryHome>()
-        val vm = viewModel(refresh = { gate.await() })
-        val outcomes = outcomesOf(vm)
+        val gates = mutableListOf<CompletableDeferred<CategoryHome>>()
+        val vm = viewModel(refresh = { CompletableDeferred<CategoryHome>().also { gates += it }.await() })
+        runCurrent() // The background refresh.
+        vm.refreshLibrary(1)
         runCurrent()
-        vm.refresh()
-        vm.refresh()
-        gate.complete(home(2))
+        vm.refreshLibrary(1)
         runCurrent()
-        assertEquals(1, refreshes)
-        assertEquals(listOf(RefreshOutcome.UPDATED), outcomes)
+        assertEquals(2, refreshes)
+        gates[0].complete(home(2))
+        gates[1].complete(home(3))
+        runCurrent()
+        assertEquals(CategoryLoad.Ready(home(3)), vm.state.value)
     }
 
     @Test
-    fun refreshDuringTheColdLoad_waitsForIt() = runTest(dispatcher) {
+    fun libraryRefreshDuringTheColdLoad_waitsForIt() = runTest(dispatcher) {
         val gate = CompletableDeferred<CategoryHome>()
-        val vm = viewModel(refresh = { home(1) }) { gate.await() }
-        val outcomes = outcomesOf(vm)
+        val vm = viewModel(refresh = { home(2) }) { gate.await() }
         runCurrent()
-        vm.refresh()
+        vm.refreshLibrary(1)
         runCurrent()
         assertEquals(0, refreshes)
         gate.complete(home(1))
         runCurrent()
         assertEquals(1, refreshes)
-        assertEquals(listOf(RefreshOutcome.NO_CHANGES), outcomes)
+        assertEquals(CategoryLoad.Ready(home(2)), vm.state.value)
     }
 
     @Test
-    fun refreshRecoversAFailedPage() = runTest(dispatcher) {
+    fun libraryRefreshRecoversAFailedPage() = runTest(dispatcher) {
         val vm = viewModel(refresh = { home(1) }) { error("offline") }
-        val outcomes = outcomesOf(vm)
         runCurrent()
-        vm.refresh()
+        vm.refreshLibrary(1)
         runCurrent()
         assertEquals(CategoryLoad.Ready(home(1)), vm.state.value)
-        assertEquals(listOf(RefreshOutcome.UPDATED), outcomes)
     }
 
     @Test
-    fun leavingMidRefresh_writesNothingAndReportsNothing() = runTest(dispatcher) {
+    fun leavingMidRefresh_writesNothing() = runTest(dispatcher) {
         cache().write(Kind.MOVIE, home(1))
         val gate = CompletableDeferred<CategoryHome>()
         // Returns even though cancelled, as a blocking fetch would.
         val vm = viewModel(refresh = { withContext(NonCancellable) { gate.await() } })
-        val outcomes = outcomesOf(vm)
-        runCurrent()
-        vm.refresh()
         runCurrent()
         vm.viewModelScope.cancel()
         clock = 5000
@@ -390,24 +371,5 @@ class CategoryViewModelTest {
         runCurrent()
         assertEquals(CategoryLoad.Ready(home(1)), vm.state.value)
         assertEquals(home(1), cache().read(Kind.MOVIE))
-        assertTrue(outcomes.isEmpty())
-    }
-
-    @Test
-    fun `refreshing is on from a press until its outcome`() = runTest(dispatcher) {
-        val gate = CompletableDeferred<CategoryHome>()
-        val vm = viewModel(refresh = { gate.await() })
-        runCurrent()
-        assertFalse(vm.refreshing.value)
-
-        vm.refresh()
-        assertTrue(vm.refreshing.value)
-        runCurrent()
-        assertTrue(vm.refreshing.value)
-
-        gate.complete(home(4))
-        runCurrent()
-        assertFalse(vm.refreshing.value)
-        vm.viewModelScope.cancel()
     }
 }

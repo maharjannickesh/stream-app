@@ -70,8 +70,6 @@ import com.nickesh.streamapp.ui.PillButton
 import com.nickesh.streamapp.ui.onDpad
 import com.nickesh.streamapp.ui.theme.Tokens
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 // Where a focused rail lands, below the nav. Clear of the search affordance that hangs under the
@@ -102,8 +100,6 @@ fun CategoryScreen(
 ) {
     val load by vm.state.collectAsStateWithLifecycle()
     val searchState by searchVm.state.collectAsStateWithLifecycle()
-    val refreshing by vm.refreshing.collectAsStateWithLifecycle()
-    var toast by remember { mutableStateOf<RefreshToast?>(null) }
     // Set once a key is pressed here, after which content arriving must not move focus.
     val userMoved = remember { booleanArrayOf(false) }
     // The row focus was on, as its key. Saved, so coming back from a title restores focus.
@@ -116,7 +112,6 @@ fun CategoryScreen(
     var returningFromSearch by remember { mutableStateOf(false) }
     val retryFocus = remember { FocusRequester() }
     val searchFocus = remember { FocusRequester() }
-    val refreshFocus = remember { FocusRequester() }
     val fieldFocus = remember { FocusRequester() }
     // Set by the browse content and the results grid, each of which alone can scroll to its first row.
     val enterContent = remember { arrayOf<() -> Unit>({}) }
@@ -129,15 +124,6 @@ fun CategoryScreen(
     var rootWidthPx by remember { mutableIntStateOf(0) }
     val keyboard = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
-
-    LaunchedEffect(vm) {
-        // A newer outcome takes the toast over and gets its full time.
-        vm.refreshResult.collectLatest {
-            toast = refreshToast(it)
-            delay(REFRESH_TOAST_MS)
-            toast = null
-        }
-    }
 
     // Also on arrival: a run that ended while this screen was away had nobody to tell.
     LaunchedEffect(vm) {
@@ -269,9 +255,9 @@ fun CategoryScreen(
             }
         }
 
-        // The magnifier that grows into the bar, with refresh beside it, hung under the active pill in
-        // all load states. Collapsed the pair sits under the pill; as search expands into the bar it
-        // slides back to the screen centre, so the shift rides the same crossfade as the width.
+        // The magnifier that grows into the bar, hung under the active pill in all load states.
+        // Collapsed it sits under the pill; as search expands into the bar it slides back to the
+        // screen centre, so the shift rides the same crossfade as the width.
         SearchCluster(
             searchActive = searchActive,
             searchProgress = searchProgress,
@@ -287,26 +273,6 @@ fun CategoryScreen(
                     IntOffset(shift.roundToInt(), 0)
                 }
                 .padding(top = SearchBarTop),
-            refresh = { modifier ->
-                RefreshButton(
-                    size = CollapsedSize,
-                    refreshing = refreshing,
-                    reduceMotion = vm.motionReduced,
-                    focusRequester = refreshFocus,
-                    onDpad = { key ->
-                        when (key) {
-                            Key.DirectionUp -> true.also { menuFocus.requestFocus() }
-                            Key.DirectionDown ->
-                                true.also { if (load != CategoryLoad.Loading) enterContent[0]() }
-                            Key.DirectionLeft -> true.also { searchFocus.requestFocus() }
-                            Key.DirectionRight -> true
-                            else -> false
-                        }
-                    },
-                    onClick = vm::refresh,
-                    modifier = modifier,
-                )
-            },
         ) {
             SearchBar(
                 searchActive = searchActive,
@@ -324,7 +290,6 @@ fun CategoryScreen(
                 onUp = { menuFocus.requestFocus() },
                 onDown = { enterResults[0]() },
                 onMagnifierDown = { if (load != CategoryLoad.Loading) enterContent[0]() },
-                onMagnifierRight = { refreshFocus.requestFocus() },
             )
         }
 
@@ -340,10 +305,6 @@ fun CategoryScreen(
             onDown = { if (searchActive) fieldFocus.requestFocus() else searchFocus.requestFocus() },
             onActivePillCenter = { pillCenterPx = it },
         )
-
-        toast?.let {
-            RefreshToastView(it, Modifier.align(Alignment.BottomCenter).padding(bottom = Tokens.SafeV))
-        }
     }
 }
 

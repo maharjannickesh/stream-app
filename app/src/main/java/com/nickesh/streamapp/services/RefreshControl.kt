@@ -52,7 +52,6 @@ internal data class RefreshToast(val text: String, val color: Color)
 
 internal fun refreshToast(outcome: RefreshOutcome): RefreshToast = when (outcome) {
     RefreshOutcome.UPDATED -> RefreshToast("Updated", Tokens.Success)
-    RefreshOutcome.NO_CHANGES -> RefreshToast("No changes", Tokens.TextSecondary)
     RefreshOutcome.FAILED -> RefreshToast("Couldn't refresh. Try again.", Tokens.Text)
 }
 

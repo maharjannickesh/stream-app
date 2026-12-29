@@ -70,6 +70,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -277,8 +278,12 @@ fun SearchBar(
 // Between the magnifier and refresh; together they are no wider than a nav pill.
 private val PairGap = 8.dp
 
+/** How far left of centre [search] sits to make room for a refresh button beside it. */
+internal fun searchShift(hasRefresh: Boolean, searchProgress: Float): Dp =
+    if (hasRefresh) (CollapsedSize + PairGap) / 2 * (searchProgress - 1f) else 0.dp
+
 /**
- * [search] with [refresh] beside it, centred as a pair while search is collapsed. As search opens
+ * [search], alone or with [refresh] beside it, centred while search is collapsed. As search opens
  * [refresh] leaves composition, so it cannot catch focus, and the bar slides to the middle.
  */
 @Composable
@@ -286,16 +291,16 @@ fun SearchCluster(
     searchActive: Boolean,
     searchProgress: Float,
     modifier: Modifier = Modifier,
-    refresh: @Composable (Modifier) -> Unit,
+    refresh: (@Composable (Modifier) -> Unit)? = null,
     search: @Composable () -> Unit,
 ) {
-    val half = (CollapsedSize + PairGap) / 2
     Box(modifier, contentAlignment = Alignment.TopCenter) {
-        Box(Modifier.offset { IntOffset(-(half.toPx() * (1f - searchProgress)).roundToInt(), 0) }) {
+        val shift = searchShift(refresh != null, searchProgress)
+        Box(Modifier.offset { IntOffset(shift.toPx().roundToInt(), 0) }) {
             search()
         }
-        if (refreshIconVisible(searchActive, searchProgress)) {
-            refresh(Modifier.offset(x = half))
+        if (refresh != null && refreshIconVisible(searchActive, searchProgress)) {
+            refresh(Modifier.offset(x = (CollapsedSize + PairGap) / 2))
         }
     }
 }
