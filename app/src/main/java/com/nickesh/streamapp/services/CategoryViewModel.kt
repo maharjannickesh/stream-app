@@ -75,6 +75,10 @@ class CategoryViewModel(
     /** One outcome for each refresh the user asked for. */
     val refreshResult: SharedFlow<RefreshOutcome> = _refreshResult.asSharedFlow()
 
+    private val _refreshing = MutableStateFlow(false)
+    /** True while a refresh the user asked for has yet to report. */
+    val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
+
     private var loadJob: Job? = null
     private var refreshJob: Job? = null
     /** Whether the refresh under way was asked for, and so has to say how it went. */
@@ -111,6 +115,7 @@ class CategoryViewModel(
     /** Fetches the section afresh, leaving what is on screen up meanwhile. */
     fun refresh() {
         reportRefresh = true
+        _refreshing.value = true
         startRefresh()
     }
 
@@ -187,6 +192,7 @@ class CategoryViewModel(
             val outcome = runRefresh()
             if (reportRefresh) {
                 reportRefresh = false
+                _refreshing.value = false
                 _refreshResult.emit(outcome)
             }
         }

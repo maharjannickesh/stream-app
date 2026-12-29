@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -69,6 +70,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nickesh.streamapp.data.PlayableTitle
@@ -77,6 +79,7 @@ import com.nickesh.streamapp.ui.glass
 import com.nickesh.streamapp.ui.onDpad
 import com.nickesh.streamapp.ui.theme.Tokens
 import com.nickesh.streamapp.ui.tvFocusable
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -93,7 +96,7 @@ private val GlowRoom = 16.dp
 private val FieldShape = RoundedCornerShape(Tokens.ButtonRadius)
 
 // The magnifier is a circle; grown wide it becomes a pill-ended bar.
-private val CollapsedSize = 56.dp
+internal val CollapsedSize = 56.dp
 private val BarWidth = 760.dp
 private val BarShape = RoundedCornerShape(28.dp)
 
@@ -138,6 +141,7 @@ fun SearchBar(
     onDown: () -> Unit,
     onMagnifierDown: () -> Unit,
     placeholder: String = "Title",
+    onMagnifierRight: () -> Unit = {},
 ) {
     val clearFocus = remember { FocusRequester() }
     val micFocus = remember { FocusRequester() }
@@ -187,7 +191,8 @@ fun SearchBar(
                         when (key) {
                             Key.DirectionUp -> true.also { onUp() }
                             Key.DirectionDown -> true.also { onMagnifierDown() }
-                            Key.DirectionLeft, Key.DirectionRight -> true
+                            Key.DirectionLeft -> true
+                            Key.DirectionRight -> true.also { onMagnifierRight() }
                             else -> false
                         }
                     }
@@ -265,6 +270,32 @@ fun SearchBar(
                     onClick = ::launchVoice,
                 )
             }
+        }
+    }
+}
+
+// Between the magnifier and refresh; together they are no wider than a nav pill.
+private val PairGap = 8.dp
+
+/**
+ * [search] with [refresh] beside it, centred as a pair while search is collapsed. As search opens
+ * [refresh] leaves composition, so it cannot catch focus, and the bar slides to the middle.
+ */
+@Composable
+fun SearchCluster(
+    searchActive: Boolean,
+    searchProgress: Float,
+    modifier: Modifier = Modifier,
+    refresh: @Composable (Modifier) -> Unit,
+    search: @Composable () -> Unit,
+) {
+    val half = (CollapsedSize + PairGap) / 2
+    Box(modifier, contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.offset { IntOffset(-(half.toPx() * (1f - searchProgress)).roundToInt(), 0) }) {
+            search()
+        }
+        if (refreshIconVisible(searchActive, searchProgress)) {
+            refresh(Modifier.offset(x = half))
         }
     }
 }

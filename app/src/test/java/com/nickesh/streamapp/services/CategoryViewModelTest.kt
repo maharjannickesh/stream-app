@@ -392,4 +392,22 @@ class CategoryViewModelTest {
         assertEquals(home(1), cache().read(Kind.MOVIE))
         assertTrue(outcomes.isEmpty())
     }
+
+    @Test
+    fun `refreshing is on from a press until its outcome`() = runTest(dispatcher) {
+        val gate = CompletableDeferred<CategoryHome>()
+        val vm = viewModel(refresh = { gate.await() })
+        runCurrent()
+        assertFalse(vm.refreshing.value)
+
+        vm.refresh()
+        assertTrue(vm.refreshing.value)
+        runCurrent()
+        assertTrue(vm.refreshing.value)
+
+        gate.complete(home(4))
+        runCurrent()
+        assertFalse(vm.refreshing.value)
+        vm.viewModelScope.cancel()
+    }
 }

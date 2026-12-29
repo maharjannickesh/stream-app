@@ -12,16 +12,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,6 +32,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -41,10 +40,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -60,11 +64,13 @@ import com.nickesh.streamapp.home.MenuItem
 import com.nickesh.streamapp.home.NavHeight
 import com.nickesh.streamapp.home.Slideshow
 import com.nickesh.streamapp.home.TopMenu
+import com.nickesh.streamapp.ui.LoadingIndicator
 import com.nickesh.streamapp.ui.PillButton
-import com.nickesh.streamapp.ui.SkeletonBlock
 import com.nickesh.streamapp.ui.onDpad
 import com.nickesh.streamapp.ui.theme.Tokens
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 // Where a focused rail lands, below the nav. Clear of the search affordance that hangs under the
@@ -73,9 +79,6 @@ private val ContentTop = 196.dp
 
 // The search affordance hangs in the gap between the nav pills and the content.
 private val SearchBarTop = 130.dp
-
-/** Where focus is, when it is not on a row of the list. */
-private const val ON_NAV = -1
 
 @OptIn(ExperimentalFoundationApi::class)
 private val NoAutoScroll = object : BringIntoViewSpec {
@@ -96,7 +99,11 @@ fun CategoryScreen(
 ) {
     val load by vm.state.collectAsStateWithLifecycle()
     val searchState by searchVm.state.collectAsStateWithLifecycle()
-    // Saved, so coming back from a title restores focus.
+    val refreshing by vm.refreshing.collectAsStateWithLifecycle()
+    var toast by remember { mutableStateOf<RefreshToast?>(null) }
+    // Set once a key is pressed here, after which content arriving must not move focus.
+    val userMoved = remember { booleanArrayOf(false) }
+    // The row focus was on, as its key. Saved, so coming back from a title restores focus.
     var row by rememberSaveable { mutableIntStateOf(ON_NAV) }
     var searchActive by rememberSaveable { mutableStateOf(false) }
     // Which side of the search mode focus was on, so returning from a title lands back there.
@@ -106,6 +113,7 @@ fun CategoryScreen(
     var returningFromSearch by remember { mutableStateOf(false) }
     val retryFocus = remember { FocusRequester() }
     val searchFocus = remember { FocusRequester() }
+    val refreshFocus = remember { FocusRequester() }
     val fieldFocus = remember { FocusRequester() }
     // Set by the browse content and the results grid, each of which alone can scroll to its first row.
     val enterContent = remember { arrayOf<() -> Unit>({}) }
@@ -118,6 +126,15 @@ fun CategoryScreen(
     var rootWidthPx by remember { mutableIntStateOf(0) }
     val keyboard = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(vm) {
+        // A newer outcome takes the toast over and gets its full time.
+        vm.refreshResult.collectLatest {
+            toast = refreshToast(it)
+            delay(REFRESH_TOAST_MS)
+            toast = null
+        }
+    }
 
     // Back closes search first, before the section's Back (which goes Home).
     BackHandler(enabled = searchActive) {
@@ -166,20 +183,25 @@ fun CategoryScreen(
         Modifier
             .fillMaxSize()
             .background(Tokens.Background)
-            .onGloballyPositioned { rootWidthPx = it.size.width },
+            .onGloballyPositioned { rootWidthPx = it.size.width }
+            // Only watches; every key goes on to where it was headed.
+            .onPreviewKeyEvent {
+                if (it.type == KeyEventType.KeyDown) userMoved[0] = true
+                false
+            },
     ) {
         // The browse view, dimmed out while searching. Its focus is not grabbed then.
         if (showBrowse) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - searchProgress }) {
                 when (val current = load) {
                     CategoryLoad.Loading -> {
-                        // The skeleton has nothing to focus, so the nav takes it.
+                        // The loader has nothing to focus, so the nav takes it.
                         LaunchedEffect(Unit) {
                             if (browseFocusSuppressed) return@LaunchedEffect
                             withFrameNanos {}
                             menuFocus.requestFocus()
                         }
-                        Box(Modifier.fillMaxSize().padding(top = ContentTop)) { Skeleton() }
+                        LoadingIndicator(Modifier.fillMaxSize(), reduceMotion = vm.motionReduced)
                     }
                     is CategoryLoad.Failed -> {
                         LaunchedEffect(Unit) {
@@ -204,6 +226,7 @@ fun CategoryScreen(
                         current.home,
                         savedRow = row,
                         suppressFocus = browseFocusSuppressed,
+                        userMoved = { userMoved[0] },
                         listState = browseListState,
                         // Focus has reached the browse view, so a later restore is wanted again.
                         onRow = {
@@ -237,11 +260,13 @@ fun CategoryScreen(
             }
         }
 
-        // The magnifier that grows into the bar, hung under the active pill in all load states.
-        // Collapsed it sits under the pill; as it expands into the bar it slides back to the screen
-        // centre, so the shift rides the same crossfade as the width.
-        Box(
-            Modifier
+        // The magnifier that grows into the bar, with refresh beside it, hung under the active pill in
+        // all load states. Collapsed the pair sits under the pill; as search expands into the bar it
+        // slides back to the screen centre, so the shift rides the same crossfade as the width.
+        SearchCluster(
+            searchActive = searchActive,
+            searchProgress = searchProgress,
+            modifier = Modifier
                 .align(Alignment.TopCenter)
                 .offset {
                     val center = pillCenterPx
@@ -253,6 +278,26 @@ fun CategoryScreen(
                     IntOffset(shift.roundToInt(), 0)
                 }
                 .padding(top = SearchBarTop),
+            refresh = { modifier ->
+                RefreshButton(
+                    size = CollapsedSize,
+                    refreshing = refreshing,
+                    reduceMotion = vm.motionReduced,
+                    focusRequester = refreshFocus,
+                    onDpad = { key ->
+                        when (key) {
+                            Key.DirectionUp -> true.also { menuFocus.requestFocus() }
+                            Key.DirectionDown ->
+                                true.also { if (load != CategoryLoad.Loading) enterContent[0]() }
+                            Key.DirectionLeft -> true.also { searchFocus.requestFocus() }
+                            Key.DirectionRight -> true
+                            else -> false
+                        }
+                    },
+                    onClick = vm::refresh,
+                    modifier = modifier,
+                )
+            },
         ) {
             SearchBar(
                 searchActive = searchActive,
@@ -270,6 +315,7 @@ fun CategoryScreen(
                 onUp = { menuFocus.requestFocus() },
                 onDown = { enterResults[0]() },
                 onMagnifierDown = { if (load != CategoryLoad.Loading) enterContent[0]() },
+                onMagnifierRight = { refreshFocus.requestFocus() },
             )
         }
 
@@ -285,6 +331,10 @@ fun CategoryScreen(
             onDown = { if (searchActive) fieldFocus.requestFocus() else searchFocus.requestFocus() },
             onActivePillCenter = { pillCenterPx = it },
         )
+
+        toast?.let {
+            RefreshToastView(it, Modifier.align(Alignment.BottomCenter).padding(bottom = Tokens.SafeV))
+        }
     }
 }
 
@@ -295,6 +345,7 @@ private fun Content(
     home: CategoryHome,
     savedRow: Int,
     suppressFocus: Boolean,
+    userMoved: () -> Boolean,
     listState: LazyListState,
     onRow: (Int) -> Unit,
     onEnter: (() -> Unit) -> Unit,
@@ -307,54 +358,85 @@ private fun Content(
     val heroIndex by vm.heroIndex.collectAsStateWithLifecycle()
     val details by vm.details.collectAsStateWithLifecycle()
     val hasHero = home.hero.isNotEmpty()
-    // With no trending titles the rails move up, rather than sit under an empty slideshow.
-    val heroRows = if (hasHero) 1 else 0
-    val rows = heroRows + home.rails.size
-    val focus = remember(rows) { List(rows) { FocusRequester() } }
+    // Rows go by key, not place: a rail arriving above another must not take over its focus.
+    val keys = browseRowKeys(home)
+    val latestKeys by rememberUpdatedState(keys)
+    val requesters = remember { mutableMapOf<Int, FocusRequester>() }
+    fun requester(key: Int) = requesters.getOrPut(key) { FocusRequester() }
     val scope = rememberCoroutineScope()
     var move by remember { mutableStateOf<Job?>(null) }
-    var target by remember { mutableIntStateOf(0) }
+    var target by remember { mutableIntStateOf(ON_NAV) }
     val railInset = with(LocalDensity.current) { ContentTop.roundToPx() }
 
-    // Brings a row into place and only then focuses it, as it may not have been composed.
-    fun goTo(row: Int) {
-        // A held key asks again before the move is done; restarting it would never finish.
-        if (move?.isActive == true && target == row) return
-        target = row
-        move?.cancel()
+    suspend fun scrollTo(key: Int, animate: Boolean) {
+        val index = rowIndex(key, latestKeys)
         // A negative offset leaves the nav's height clear above a rail; the hero goes right to the top.
         // Without a hero the content padding does that, as a list cannot scroll above its first item.
-        val offset = if (!hasHero || row == 0) 0 else -railInset
+        val offset = if (latestKeys.firstOrNull() != HERO_ROW || index == 0) 0 else -railInset
+        if (animate) {
+            listState.animateScrollToItem(index, offset)
+        } else {
+            listState.scrollToItem(index, offset)
+        }
+    }
+
+    // Brings a row into place and only then focuses it, as it may not have been composed.
+    fun goTo(saved: Int) {
+        val key = latestKeys.getOrNull(rowIndex(saved, latestKeys)) ?: return
+        // A held key asks again before the move is done; restarting it would never finish.
+        if (move?.isActive == true && target == key) return
+        target = key
+        move?.cancel()
         move = scope.launch {
-            if (vm.motionReduced) {
-                listState.scrollToItem(row, offset)
-            } else {
-                listState.animateScrollToItem(row, offset)
-            }
+            scrollTo(key, animate = !vm.motionReduced)
             withFrameNanos {}
-            focus[row].requestFocus()
+            requester(key).requestFocus()
         }
     }
 
     fun up(from: Int) {
-        if (from > 0) return goTo(from - 1)
+        val index = latestKeys.indexOf(from)
+        if (index > 0) return goTo(latestKeys[index - 1])
         // A move still under way would take focus back off the affordance.
         move?.cancel()
         onLeaveTop()
     }
 
     fun down(from: Int) {
-        if (from < rows - 1) goTo(from + 1)
+        latestKeys.getOrNull(latestKeys.indexOf(from) + 1)?.let(::goTo)
     }
 
-    SideEffect { onEnter { goTo(0) } }
-    LaunchedEffect(home) {
+    SideEffect { onEnter { goTo(latestKeys.firstOrNull() ?: ON_NAV) } }
+
+    // Focus is placed once, as the content first shows: not on a refresh or an arriving rail.
+    LaunchedEffect(Unit) {
         // Search owns focus while it is open (and during the collapse crossfade, when the browse
         // view re-enters composition); do not pull it off the search bar / magnifier.
         if (suppressFocus) return@LaunchedEffect
         val saved = savedRow
         withFrameNanos {}
-        if (saved == ON_NAV) menuFocus.requestFocus() else goTo(saved.coerceAtMost(rows - 1))
+        // Whoever has pressed a key while the page loaded stays where they went.
+        if (userMoved()) return@LaunchedEffect
+        if (saved == ON_NAV) menuFocus.requestFocus() else goTo(saved)
+    }
+
+    val rowsFocused = remember { booleanArrayOf(false) }
+    // Read as the new content composes, before a removed poster can take focus with it.
+    val hadFocus = remember(home) { rowsFocused[0] }
+    val previousKeys = remember { arrayOf(keys) }
+    LaunchedEffect(home) {
+        val was = previousKeys[0].indexOf(savedRow)
+        previousKeys[0] = keys
+        if (suppressFocus || !hadFocus) return@LaunchedEffect
+        withFrameNanos {}
+        // A move under way places both the scroll and focus itself.
+        if (move?.isActive == true) return@LaunchedEffect
+        val moved = was >= 0 && was != keys.indexOf(savedRow)
+        when (swapFocus(hadFocus, rowsFocused[0], moved)) {
+            SwapFocus.REFOCUS -> goTo(savedRow)
+            SwapFocus.SCROLL -> scrollTo(savedRow, animate = false)
+            SwapFocus.KEEP -> Unit
+        }
     }
 
     // Off at the top, so the hero shows behind the nav; on once rows have scrolled up under it.
@@ -367,7 +449,7 @@ private fun Content(
         label = "navMask",
     )
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().onFocusChanged { rowsFocused[0] = it.hasFocus }) {
         // Scrolling is all done by goTo, a row at a time.
         CompositionLocalProvider(LocalBringIntoViewSpec provides NoAutoScroll) {
             LazyColumn(
@@ -386,26 +468,25 @@ private fun Content(
                             index = heroIndex,
                             details = details,
                             reduceMotion = vm.motionReduced,
-                            playFocus = focus[0],
+                            playFocus = requester(HERO_ROW),
                             onPlay = onPlay,
                             onMore = onOpenTitle,
                             onStep = vm::stepHero,
-                            onFocused = { onRow(0) },
-                            onUp = { up(0) },
-                            onDown = { down(0) },
+                            onFocused = { onRow(HERO_ROW) },
+                            onUp = { up(HERO_ROW) },
+                            onDown = { down(HERO_ROW) },
                         )
                     }
                 }
-                itemsIndexed(home.rails, key = { _, rail -> rail.id }) { i, rail ->
-                    val at = heroRows + i
+                items(home.rails, key = { it.id }) { rail ->
                     PosterRail(
                         rail,
                         onOpen = onOpenTitle,
                         onSeeAll = { onSeeAll(rail.id, rail.name) },
-                        entryFocus = focus[at],
-                        onFocused = { onRow(at) },
-                        onUp = { up(at) },
-                        onDown = { down(at) },
+                        entryFocus = requester(rail.id),
+                        onFocused = { onRow(rail.id) },
+                        onUp = { up(rail.id) },
+                        onDown = { down(rail.id) },
                     )
                 }
             }
@@ -424,21 +505,6 @@ private fun Content(
                     ),
                 ),
         )
-    }
-}
-
-@Composable
-private fun Skeleton() {
-    Column(
-        Modifier.fillMaxSize().padding(horizontal = Tokens.SafeH, vertical = Tokens.SafeV),
-        verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.Bottom),
-    ) {
-        SkeletonBlock(Modifier.size(520.dp, 80.dp))
-        SkeletonBlock(Modifier.size(760.dp, 72.dp))
-        Text("Loading…", color = Tokens.TextSecondary, fontSize = 24.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-            repeat(8) { SkeletonBlock(Modifier.size(Tokens.CardW, Tokens.CardH)) }
-        }
     }
 }
 
