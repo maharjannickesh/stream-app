@@ -31,12 +31,14 @@ plus the `url` it starts on, so it never needs the catalog/XtreamClient itself.
 
 ### Threading
 `Screen.Player` and `Navigator.playFromLink` gain `sources: List<PlayerSource> = emptyList()`.
-- **Title page:** movie play passes `title.sources.map { PlayerSource(label(it), movieUrl(it)) }`;
-  episode play passes that episode's providers mapped the same way (`episodeUrl`).
-- **Continue Watching resume:** a suspend `resumeSources(item)` builds the list —
-  - movie: `catalogIndex.matcher().match(summaryFor(item))` (by `(MOVIE, tmdbId)`) → `movieUrl`;
-  - episode: fetch the series' `season/episode` providers for `(SERIES, tmdbId, season, episode)`
-    → `episodeUrl`.
+- **Title page / slideshow MOVIE play:** passes
+  `title.sources.map { PlayerSource(label(it), movieUrl(it)) }` directly (sources already in hand).
+- **Episodes (Title page) and ALL Continue-Watching resumes:** resolved by ONE suspend
+  `sourcesFor(...)` lookup, computed lazily at play time so the Chromecast only fetches when the
+  player actually opens (not eagerly on every series-page visit):
+  - movie resume: `catalogIndex.matcher().match(summaryFor(item))` (by `(MOVIE, tmdbId)`) → `movieUrl`;
+  - episode (title-page or resume): fetch the series' `season/episode` providers across its copies
+    for `(SERIES, tmdbId, season, episode)` → `episodeUrl`.
   If the lookup yields nothing (title not in the current catalog), sources stay empty and the
   button simply does not appear — graceful, never an error.
 
@@ -53,11 +55,13 @@ plus the `url` it starts on, so it never needs the catalog/XtreamClient itself.
   Subtitles that were on are re-applied to the new stream; off stays off.
 
 ## Tasks
-1. `PlayerSource` + label helpers + thread `sources` through `Screen.Player`/`Navigator`; wire the
-   **Title page** movie + episode plays to pass sources. (no resume, no player UI)
-2. Player **Sources button + `SourcePicker` + seamless in-place switch** (position + subtitles kept).
-3. **Resume-source lookup** (`resumeSources`) for movies (matcher by tmdbId) and episodes
-   (series season/episode providers); wire both Continue-Watching resume plays to pass sources.
+1. `PlayerSource` + movie label helper + thread `sources` through `Screen.Player`/`Navigator`; wire
+   the **Title-page MOVIE** play to pass sources. (no episodes, no resume, no player UI) — **DONE** (`2d44afd`)
+2. Player **Sources button + `SourcePicker` + seamless in-place switch** (position + subtitles kept),
+   plus wire the **slideshow/hero MOVIE** play to pass its sources too (button appears wherever ≥2).
+3. **On-demand `sourcesFor(...)`** used for BOTH title-page episodes AND every Continue-Watching
+   resume: movies by matcher (tmdbId), episodes by the series' season/episode providers; resolved
+   lazily at play time. Wire title-page episode play and both resume plays through it.
 4. Device verification on the TV.
 
 ## Review focus (inputs the tests must pin)
