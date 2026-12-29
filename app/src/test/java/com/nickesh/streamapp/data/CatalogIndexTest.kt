@@ -1,10 +1,14 @@
 package com.nickesh.streamapp.data
 
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -81,5 +85,57 @@ class CatalogIndexTest {
         series.categoryHome(Kind.SERIES)
 
         assertEquals(1, reads)
+    }
+
+    @Test
+    fun `rebuild swaps in a matcher for the new entries`() = runTest {
+        val index = CatalogIndex { listOf(entry(1)) }
+        index.matcher()
+
+        index.rebuild(listOf(entry(2)))
+        val matcher = index.matcher()
+
+        assertEquals(listOf(2), matcher.match(title(2)).map { it.id })
+        assertTrue(matcher.match(title(1)).isEmpty())
+    }
+
+    @Test
+    fun `rebuild without a prior build still yields the new matcher`() = runTest {
+        var reads = 0
+        val index = CatalogIndex { reads++; listOf(entry(1)) }
+
+        index.rebuild(listOf(entry(2)))
+        val matcher = index.matcher()
+
+        assertEquals(0, reads)
+        assertEquals(listOf(2), matcher.match(title(2)).map { it.id })
+    }
+
+    @Test
+    fun `a matcher asked for during a rebuild is the old one, not held up or partial`() = runTest {
+        val index = CatalogIndex { listOf(entry(1)) }
+        val old = index.matcher()
+        val building = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        // Holds the build open part way through reading the new entries.
+        val slow = object : AbstractList<ProviderEntry>() {
+            override val size = 1
+            override fun get(index: Int): ProviderEntry {
+                building.countDown()
+                release.await(5, TimeUnit.SECONDS)
+                return entry(2)
+            }
+        }
+
+        val rebuild = launch { index.rebuild(slow) }
+        runCurrent()
+        assertTrue("build never started", building.await(5, TimeUnit.SECONDS))
+        val during = index.matcher()
+        release.countDown()
+        rebuild.join()
+
+        assertSame(old, during)
+        assertEquals(listOf(1), during.match(title(1)).map { it.id })
+        assertEquals(listOf(2), index.matcher().match(title(2)).map { it.id })
     }
 }
