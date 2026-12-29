@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -49,7 +50,8 @@ import com.nickesh.streamapp.ui.theme.Tokens
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-// Clear of the Search chip that hangs under the active nav pill, which ends at 189.
+// Where a focused rail lands, below the nav. Clear of the Search chip that hangs under the active
+// nav pill, which ends at 189. The hero is not inset: it runs full-bleed behind the nav.
 private val ContentTop = 196.dp
 
 /** Where focus is, when it is not on a row of the list. */
@@ -80,37 +82,37 @@ fun CategoryScreen(
     val enterContent = remember { arrayOf<() -> Unit>({}) }
 
     Box(Modifier.fillMaxSize().background(Tokens.Background)) {
-        Box(Modifier.fillMaxSize().padding(top = ContentTop)) {
-            when (val current = load) {
-                CategoryLoad.Loading -> {
-                    // The skeleton has nothing to focus, so the nav takes it.
-                    LaunchedEffect(Unit) {
-                        withFrameNanos {}
-                        menuFocus.requestFocus()
-                    }
-                    Skeleton()
+        when (val current = load) {
+            CategoryLoad.Loading -> {
+                // The skeleton has nothing to focus, so the nav takes it.
+                LaunchedEffect(Unit) {
+                    withFrameNanos {}
+                    menuFocus.requestFocus()
                 }
-                is CategoryLoad.Failed -> {
-                    LaunchedEffect(Unit) {
-                        row = ON_NAV
-                        withFrameNanos {}
-                        menuFocus.requestFocus()
-                    }
-                    SideEffect { enterContent[0] = { retryFocus.requestFocus() } }
+                Box(Modifier.fillMaxSize().padding(top = ContentTop)) { Skeleton() }
+            }
+            is CategoryLoad.Failed -> {
+                LaunchedEffect(Unit) {
+                    row = ON_NAV
+                    withFrameNanos {}
+                    menuFocus.requestFocus()
+                }
+                SideEffect { enterContent[0] = { retryFocus.requestFocus() } }
+                Box(Modifier.fillMaxSize().padding(top = ContentTop)) {
                     Failure(current.message, retryFocus, onUp = { menuFocus.requestFocus() }, vm::retry)
                 }
-                is CategoryLoad.Ready -> Content(
-                    vm,
-                    current.home,
-                    savedRow = row,
-                    onRow = { row = it },
-                    onEnter = { enterContent[0] = it },
-                    menuFocus = menuFocus,
-                    onOpenTitle = onOpenTitle,
-                    onPlay = onPlay,
-                    onSeeAll = onSeeAll,
-                )
             }
+            is CategoryLoad.Ready -> Content(
+                vm,
+                current.home,
+                savedRow = row,
+                onRow = { row = it },
+                onEnter = { enterContent[0] = it },
+                menuFocus = menuFocus,
+                onOpenTitle = onOpenTitle,
+                onPlay = onPlay,
+                onSeeAll = onSeeAll,
+            )
         }
         // One nav for every state, so whatever it has focused stays put when the content arrives.
         TopMenu(
@@ -148,15 +150,23 @@ private fun Content(
     val scope = rememberCoroutineScope()
     var move by remember { mutableStateOf<Job?>(null) }
     var target by remember { mutableIntStateOf(0) }
+    val railInset = with(LocalDensity.current) { ContentTop.roundToPx() }
 
-    // Brings a row to the top and only then focuses it, as it may not have been composed.
+    // Brings a row into place and only then focuses it, as it may not have been composed.
     fun goTo(row: Int) {
         // A held key asks again before the move is done; restarting it would never finish.
         if (move?.isActive == true && target == row) return
         target = row
         move?.cancel()
+        // A negative offset leaves the nav's height clear above a rail; the hero goes right to the top.
+        // Without a hero the content padding does that, as a list cannot scroll above its first item.
+        val offset = if (!hasHero || row == 0) 0 else -railInset
         move = scope.launch {
-            if (vm.motionReduced) listState.scrollToItem(row) else listState.animateScrollToItem(row)
+            if (vm.motionReduced) {
+                listState.scrollToItem(row, offset)
+            } else {
+                listState.animateScrollToItem(row, offset)
+            }
             withFrameNanos {}
             focus[row].requestFocus()
         }
@@ -185,7 +195,10 @@ private fun Content(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = Tokens.SafeV),
+            contentPadding = PaddingValues(
+                top = if (hasHero) 0.dp else ContentTop,
+                bottom = Tokens.SafeV,
+            ),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (hasHero) {
