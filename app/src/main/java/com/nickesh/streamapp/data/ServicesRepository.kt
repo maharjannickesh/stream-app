@@ -1,0 +1,128 @@
+package com.nickesh.streamapp.data
+
+import java.util.logging.Logger
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private const val MAX_HERO = 6
+private const val RAIL_LIMIT = 18
+// A genre the provider barely carries would otherwise page through all of TMDB.
+private const val MAX_RAIL_PAGES = 2
+
+data class GenreRail(val id: Int, val name: String, val titles: List<PlayableTitle>)
+
+data class CategoryHome(val hero: List<PlayableTitle>, val rails: List<GenreRail>)
+
+/** The TMDB listings the browse sections are built from. */
+interface TitleSource {
+    suspend fun trending(kind: Kind): List<TitleSummary>
+    suspend fun discover(kind: Kind, genreId: Int, page: Int): TitlePage
+    suspend fun search(kind: Kind, query: String, page: Int): TitlePage
+}
+
+/** The genre rails of a section, as TMDB genre ids and names, in screen order. */
+fun defaultRails(kind: Kind): List<Pair<Int, String>> = when (kind) {
+    Kind.MOVIE -> listOf(
+        28 to "Action",
+        35 to "Comedy",
+        27 to "Horror",
+        878 to "Science Fiction",
+        53 to "Thriller",
+        18 to "Drama",
+        12 to "Adventure",
+        16 to "Animation",
+        10751 to "Family",
+        10749 to "Romance",
+    )
+    Kind.SERIES -> listOf(
+        10759 to "Action & Adventure",
+        35 to "Comedy",
+        18 to "Drama",
+        10765 to "Sci-Fi & Fantasy",
+        80 to "Crime",
+        9648 to "Mystery",
+        16 to "Animation",
+        10762 to "Kids",
+        10764 to "Reality",
+        99 to "Documentary",
+    )
+}
+
+/**
+ * The Movies and Series sections: TMDB listings narrowed to what the provider can play. A failure
+ * yields empty results, so a [categoryHome] with nothing in it means the screen could not load.
+ */
+class ServicesRepository(
+    private val source: TitleSource,
+    private val entriesProvider: suspend () -> List<ProviderEntry>,
+    private val railsFor: (Kind) -> List<Pair<Int, String>> = ::defaultRails,
+) {
+
+    suspend fun categoryHome(kind: Kind): CategoryHome {
+        val matcher = matcher() ?: return CategoryHome(emptyList(), emptyList())
+        val hero = attempt { matcher.playable(source.trending(kind)).take(MAX_HERO) }.orEmpty()
+        val rails = railsFor(kind).mapNotNull { (id, name) ->
+            val titles = matcher.rail(kind, id)
+            if (titles.isEmpty()) null else GenreRail(id, name, titles)
+        }
+        return CategoryHome(hero, rails)
+    }
+
+    suspend fun genrePage(
+        kind: Kind,
+        genreId: Int,
+        page: Int,
+    ): Pair<List<PlayableTitle>, Boolean> = listing { source.discover(kind, genreId, page) }
+
+    suspend fun search(kind: Kind, query: String, page: Int): Pair<List<PlayableTitle>, Boolean> {
+        if (query.isBlank()) return emptyList<PlayableTitle>() to false
+        return listing { source.search(kind, query, page) }
+    }
+
+    /** A later page failing keeps what the earlier ones gave. */
+    private suspend fun CatalogMatcher.rail(kind: Kind, genreId: Int): List<PlayableTitle> {
+        val titles = mutableListOf<TitleSummary>()
+        var playable = emptyList<PlayableTitle>()
+        for (page in 1..MAX_RAIL_PAGES) {
+            val result = attempt { source.discover(kind, genreId, page) } ?: break
+            titles += result.titles
+            playable = playable(titles)
+            if (playable.size >= RAIL_LIMIT || !result.hasMore) break
+        }
+        return playable.take(RAIL_LIMIT)
+    }
+
+    private suspend fun listing(
+        fetch: suspend () -> TitlePage,
+    ): Pair<List<PlayableTitle>, Boolean> {
+        val result = attempt { fetch() } ?: return emptyList<PlayableTitle>() to false
+        val matcher = matcher() ?: return emptyList<PlayableTitle>() to false
+        return matcher.playable(result.titles) to result.hasMore
+    }
+
+    /** Null when the provider's catalog cannot be had. */
+    private suspend fun matcher(): CatalogMatcher? = attempt {
+        val entries = entriesProvider()
+        // Indexing tens of thousands of entries is too slow for the caller's thread.
+        withContext(Dispatchers.Default) { CatalogMatcher(entries) }
+    }
+
+    private fun CatalogMatcher.playable(titles: List<TitleSummary>): List<PlayableTitle> =
+        titles.distinctBy { it.kind to it.tmdbId }.mapNotNull { title ->
+            match(title).takeIf { it.isNotEmpty() }?.let { PlayableTitle(title, it) }
+        }
+
+    /** Null if [block] failed in any way. Cancellation is not a failure and passes through. */
+    private inline fun <T> attempt(block: () -> T): T? =
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The class only: provider messages and URLs can carry the password.
+            Logger.getLogger(ServicesRepository::class.java.name)
+                .warning("Browse load failed: ${e::class.simpleName}")
+            null
+        }
+}
