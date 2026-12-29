@@ -38,9 +38,18 @@ class CatalogMatcher(entries: List<ProviderEntry>) {
 
     fun match(t: TitleSummary): List<ProviderEntry> {
         val matches = byId[t.kind to t.tmdbId] ?: matchByName(t)
-        return matches.sortedBy { entry ->
-            QUALITY_ORDER.indexOf(entry.quality).takeIf { it >= 0 } ?: QUALITY_ORDER.size
-        }
+        return matches.bestFirst()
+    }
+
+    /**
+     * The copies the provider filed under [tmdbId], in [match]'s order so that a cap on how many
+     * are tried keeps the same ones. There is only the id to go on, so none are matched by name.
+     */
+    fun copies(kind: Kind, tmdbId: Int): List<ProviderEntry> =
+        byId[kind to tmdbId].orEmpty().bestFirst()
+
+    private fun List<ProviderEntry>.bestFirst() = sortedBy { entry ->
+        QUALITY_ORDER.indexOf(entry.quality).takeIf { it >= 0 } ?: QUALITY_ORDER.size
     }
 
     private fun matchByName(t: TitleSummary): List<ProviderEntry> {

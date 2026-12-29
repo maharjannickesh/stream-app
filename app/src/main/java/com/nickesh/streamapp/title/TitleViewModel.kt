@@ -18,7 +18,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** How many copies of a series are asked for episodes before giving up. */
-private const val MAX_SOURCES_TRIED = 3
+internal const val MAX_SOURCES_TRIED = 3
 
 sealed interface Episodes {
     object Loading : Episodes

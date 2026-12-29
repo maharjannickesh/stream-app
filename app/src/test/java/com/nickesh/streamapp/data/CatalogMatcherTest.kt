@@ -135,4 +135,27 @@ class CatalogMatcherTest {
     fun match_titlesWithNothingToCompare_neverMatch() {
         assertEquals(emptyList<Int>(), ids(title(""), entry(1, "***")))
     }
+
+    @Test
+    fun copies_areThoseWithThatKindAndId_bestQualityFirst() {
+        val matcher = CatalogMatcher(
+            listOf(
+                entry(1, "A", tmdbId = 100, quality = "720p"),
+                entry(2, "A", tmdbId = 100, quality = "4K"),
+                entry(3, "A", tmdbId = 100, kind = Kind.SERIES),
+                entry(4, "A", tmdbId = 7),
+                entry(5, "A"),
+            ),
+        )
+
+        assertEquals(listOf(2, 1), matcher.copies(Kind.MOVIE, 100).map { it.id })
+        assertEquals(listOf(3), matcher.copies(Kind.SERIES, 100).map { it.id })
+    }
+
+    @Test
+    fun copies_ofAnUnknownId_areEmpty() {
+        val matcher = CatalogMatcher(listOf(entry(1, "A", tmdbId = 100), entry(2, "B")))
+
+        assertEquals(emptyList<ProviderEntry>(), matcher.copies(Kind.MOVIE, 5))
+    }
 }

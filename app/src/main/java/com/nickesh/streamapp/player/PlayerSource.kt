@@ -15,4 +15,4 @@ fun sourceLabel(entry: ProviderEntry): String =
         .ifEmpty { entry.rawName }
 
 fun movieSources(title: PlayableTitle, movieUrl: (ProviderEntry) -> String): List<PlayerSource> =
-    title.sources.map { PlayerSource(sourceLabel(it), movieUrl(it)) }
+    movieSourcesFrom(title.sources, movieUrl)

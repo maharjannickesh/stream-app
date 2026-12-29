@@ -37,7 +37,16 @@ sealed interface Screen {
         val request: Int = 0,
         /** The copies of what is playing, to switch between; empty when there is no choice. */
         val sources: List<PlayerSource> = emptyList(),
+        /** Finds the copies once the player is up, when [sources] was not known beforehand. */
+        val sourceLoader: (suspend () -> List<PlayerSource>)? = null,
     ) : Screen {
+        // Each press makes a new loader, which must not make it a different player to push.
+        override fun equals(other: Any?) = other is Player && other.url == url &&
+            other.label == label && other.resume == resume && other.live == live &&
+            other.request == request && other.sources == sources
+
+        override fun hashCode() = listOf(url, label, resume, live, request, sources).hashCode()
+
         // The url carries the provider password.
         override fun toString() = "Player(label=$label)"
     }
@@ -93,9 +102,19 @@ class Navigator {
         label: String,
         resume: ResumeItem?,
         sources: List<PlayerSource> = emptyList(),
+        sourceLoader: (suspend () -> List<PlayerSource>)? = null,
     ) {
         selectSection(MenuItem.HOME)
-        push(Screen.Player(url, label, resume, request = ++linkRequests, sources = sources))
+        push(
+            Screen.Player(
+                url,
+                label,
+                resume,
+                request = ++linkRequests,
+                sources = sources,
+                sourceLoader = sourceLoader,
+            ),
+        )
     }
 
     fun openGenre(kind: Kind, id: Int, name: String) = push(Screen.Genre(kind, id, name))

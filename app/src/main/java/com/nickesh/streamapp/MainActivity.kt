@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -56,6 +57,7 @@ import com.nickesh.streamapp.data.ProviderCatalog
 import com.nickesh.streamapp.data.RecentsStore
 import com.nickesh.streamapp.data.Region
 import com.nickesh.streamapp.data.ResumeItem
+import com.nickesh.streamapp.data.ResumeKind
 import com.nickesh.streamapp.data.ResumeStore
 import com.nickesh.streamapp.data.ServicesRepository
 import com.nickesh.streamapp.data.TitleSource
@@ -83,7 +85,9 @@ import com.nickesh.streamapp.nav.Screen
 import com.nickesh.streamapp.nav.sectionOf
 import com.nickesh.streamapp.player.PlayerScreen
 import com.nickesh.streamapp.player.PlayerSource
+import com.nickesh.streamapp.player.episodeSourcesFrom
 import com.nickesh.streamapp.player.movieSources
+import com.nickesh.streamapp.player.movieSourcesFrom
 import com.nickesh.streamapp.refresh.Notice
 import com.nickesh.streamapp.refresh.NoticePill
 import com.nickesh.streamapp.refresh.PROACTIVE_THRESHOLD_MS
@@ -100,6 +104,7 @@ import com.nickesh.streamapp.services.GenreViewModel
 import com.nickesh.streamapp.services.RefreshToast
 import com.nickesh.streamapp.services.RefreshToastView
 import com.nickesh.streamapp.services.SearchViewModel
+import com.nickesh.streamapp.title.MAX_SOURCES_TRIED
 import com.nickesh.streamapp.title.TitleScreen
 import com.nickesh.streamapp.title.TitleViewModel
 import com.nickesh.streamapp.ui.settings.SettingsScreen
@@ -112,6 +117,7 @@ import com.nickesh.streamapp.ui.settings.shouldClearLiveSaves
 import com.nickesh.streamapp.ui.theme.Tokens
 import com.nickesh.streamapp.watchnext.WatchNextPublisher
 import com.nickesh.streamapp.watchnext.resumeItemFor
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -240,13 +246,30 @@ class MainActivity : ComponentActivity() {
             if (item == null) {
                 nav.navigator.selectSection(MenuItem.HOME)
             } else {
-                nav.navigator.playFromLink(resumeUrl(item), item.title, item)
+                nav.navigator.playFromLink(
+                    resumeUrl(item),
+                    item.title,
+                    item,
+                    sourceLoader = sourceLoaderFor(item, emptyList()),
+                )
             }
         }
     }
 
     private fun resumeUrl(item: ResumeItem) =
         xtream.resumeUrl(item.kind, item.streamId, item.container)
+
+    /** Only a play that can be resumed, and came without its copies, has them looked up. */
+    private fun sourceLoaderFor(
+        resume: ResumeItem?,
+        sources: List<PlayerSource>,
+    ): (suspend () -> List<PlayerSource>)? {
+        if (resume == null || sources.isNotEmpty()) return null
+        // Locals: the screen stack outlives the activity.
+        val index = catalogIndex
+        val client = xtream
+        return { sourcesFor(resume, index, client) }
+    }
 
     /** Setup until there are credentials, and a rebuild when they change, whoever saved them. */
     @Composable
@@ -324,7 +347,16 @@ class MainActivity : ComponentActivity() {
         val back: () -> Unit = { if (navigator.pop()) saved.removeState(stateKey(top)) }
         val play = { url: String, label: String, resume: ResumeItem?, live: Boolean,
                      sources: List<PlayerSource> ->
-            navigator.push(Screen.Player(url, label, resume, live, sources = sources))
+            navigator.push(
+                Screen.Player(
+                    url,
+                    label,
+                    resume,
+                    live,
+                    sources = sources,
+                    sourceLoader = sourceLoaderFor(resume, sources),
+                ),
+            )
         }
         // A live channel: nothing to resume, and no seeking. Its URL is only ever built here.
         val playChannel = { ch: Channel ->
@@ -472,6 +504,7 @@ class MainActivity : ComponentActivity() {
                             onExit = back,
                             live = top.live,
                             sources = top.sources,
+                            sourceLoader = top.sourceLoader,
                         )
                     }
                 }
@@ -610,6 +643,49 @@ class MainActivity : ComponentActivity() {
             SearchViewModel(kind, search = services::search)
         }
 }
+
+/**
+ * The copies of the movie or episode [item] is of. None if it is not in the catalog or the lookup
+ * fails: there is then just no choice to offer.
+ */
+private suspend fun sourcesFor(
+    item: ResumeItem,
+    index: CatalogIndex,
+    xtream: XtreamClient,
+): List<PlayerSource> = withContext(Dispatchers.IO) {
+    orNull {
+        when (item.kind) {
+            ResumeKind.MOVIE ->
+                movieSourcesFrom(index.matcher().copies(Kind.MOVIE, item.tmdbId), xtream::movieUrl)
+            ResumeKind.EPISODE -> {
+                val season = item.season
+                val episode = item.episode
+                if (season == null || episode == null) {
+                    emptyList()
+                } else {
+                    // One at a time, and one that fails is only left out.
+                    val copies = index.matcher().copies(Kind.SERIES, item.tmdbId)
+                        .take(MAX_SOURCES_TRIED)
+                        .mapNotNull { copy ->
+                            orNull { xtream.seriesEpisodes(copy.id) }?.let { copy to it }
+                        }
+                    episodeSourcesFrom(copies, season, episode, xtream::episodeUrl)
+                }
+            }
+        }
+    }.orEmpty()
+}
+
+private inline fun <T> orNull(block: () -> T): T? =
+    try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        // The class only: request URLs carry the provider password.
+        Log.w("Sources", "Lookup failed: ${e::class.simpleName}")
+        null
+    }
 
 private fun stateKey(screen: Screen): String = when (screen) {
     Screen.Home -> "home"

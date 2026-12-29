@@ -94,7 +94,7 @@ private val wyzie by lazy { WyzieClient(OkHttpClient()) }
 /**
  * A stand-in player with Media3's own controls. [url] carries the provider password. With a
  * [resume] item, playback starts where it was left and the place is saved as it goes. With one and
- * a Wyzie key, the controls also get a subtitles button, and with more than one of [sources] a
+ * a Wyzie key, the controls also get a subtitles button, and with more than one source a
  * button to change between them in place. A [live] stream gets no seek controls.
  */
 @kotlin.OptIn(ExperimentalComposeUiApi::class)
@@ -109,6 +109,8 @@ fun PlayerScreen(
     live: Boolean = false,
     /** The copies of what is playing, [url] among them. */
     sources: List<PlayerSource> = emptyList(),
+    /** Asked for the copies when [sources] is empty, while playback gets going. */
+    sourceLoader: (suspend () -> List<PlayerSource>)? = null,
 ) {
     val context = LocalContext.current
     val player = remember(url) {
@@ -194,6 +196,16 @@ fun PlayerScreen(
     // Moves with each switch of source. The player is not rebuilt for it.
     var currentUrl by remember(url) { mutableStateOf(url) }
     var sourcesShown by remember { mutableStateOf(false) }
+    var resolvedSources by remember(url) { mutableStateOf(sources) }
+    // Cancelled with the screen, so leaving the player drops the lookup.
+    LaunchedEffect(url) {
+        if (sources.isEmpty() && sourceLoader != null) resolvedSources = sourceLoader()
+    }
+    // Added once there is a choice, which may be after the controls are made.
+    val hasChoice = shouldShowSourcesButton(resolvedSources)
+    LaunchedEffect(playerView, hasChoice) {
+        if (hasChoice) playerView?.addSourcesButton { sourcesShown = true }
+    }
 
     fun openPicker() {
         val item = subtitlesFor ?: return
@@ -264,7 +276,6 @@ fun PlayerScreen(
                     isFocusableInTouchMode = true
                     post { requestFocus() }
                     if (subtitlesFor != null) addSubtitlesButton { openPicker() }
-                    if (shouldShowSourcesButton(sources)) addSourcesButton { sourcesShown = true }
                     if (live) hideSeekControls()
                     playerView = this
                 }
@@ -292,7 +303,7 @@ fun PlayerScreen(
         if (sourcesShown) {
             OverControls(playerView, onBack = { sourcesShown = false })
             SourcePicker(
-                sources = sources,
+                sources = resolvedSources,
                 currentUrl = currentUrl,
                 onPick = ::switchTo,
                 modifier = Modifier.align(Alignment.CenterEnd),

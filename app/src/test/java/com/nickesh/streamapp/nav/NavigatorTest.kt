@@ -145,4 +145,14 @@ class NavigatorTest {
         assertFalse(navigator.pop())
         assertEquals(listOf(Screen.Category(Kind.MOVIE)), navigator.stack.value)
     }
+
+    @Test
+    fun push_samePlayerWithAnotherSourceLoader_stacksItOnce() {
+        val navigator = Navigator()
+
+        navigator.push(player.copy(sourceLoader = { emptyList() }))
+        navigator.push(player.copy(sourceLoader = { listOf() }))
+
+        assertEquals(2, navigator.stack.value.size)
+    }
 }
