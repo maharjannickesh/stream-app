@@ -104,7 +104,11 @@ import com.nickesh.streamapp.ui.settings.regionsSignature
 import com.nickesh.streamapp.ui.settings.serverChanged
 import com.nickesh.streamapp.ui.settings.shouldClearLiveSaves
 import com.nickesh.streamapp.ui.theme.Tokens
+import com.nickesh.streamapp.watchnext.WatchNextPublisher
+import com.nickesh.streamapp.watchnext.resumeItemFor
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 
 private const val DESIGN_WIDTH = 1920f
@@ -207,7 +211,37 @@ class MainActivity : ComponentActivity() {
         Config.init(applicationContext)
         config = Config.current()
         setContent { DesignCanvas { Root() } }
+        // Also after an account change, which recreates this and may have cleared what was saved.
+        WatchNextPublisher(this).sync(resumeStore::inProgress)
+        // Not on a restore or a return from Recents, which hand over a link already followed.
+        val fromRecents = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null && !fromRecents) openResumeLink(intent)
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        openResumeLink(intent)
+    }
+
+    /** Plays what a row in the TV's Continue watching points at, or shows Home if it is gone. */
+    private fun openResumeLink(intent: Intent) {
+        // A launch from the app's icon has no address.
+        val link = intent.dataString ?: return
+        if (!config.isConfigured) return
+        lifecycleScope.launch {
+            val item = withContext(Dispatchers.IO) { resumeItemFor(link, resumeStore::find) }
+            nav.navigator.selectSection(MenuItem.HOME)
+            if (item != null) {
+                nav.navigator.push(
+                    Screen.Player(resumeUrl(item), item.title, item, live = false),
+                )
+            }
+        }
+    }
+
+    private fun resumeUrl(item: ResumeItem) =
+        xtream.resumeUrl(item.kind, item.streamId, item.container)
 
     /** Setup until there are credentials, and a rebuild when they change, whoever saved them. */
     @Composable
@@ -311,9 +345,7 @@ class MainActivity : ComponentActivity() {
                         home,
                         onOpenTitle = open,
                         onPlay = playSlide,
-                        onResume = { item ->
-                            playVod(xtream.resumeUrl(item.kind, item.streamId, item.container), item.title, item)
-                        },
+                        onResume = { item -> playVod(resumeUrl(item), item.title, item) },
                         active = section,
                         onSelect = navigator::selectSection,
                         refreshed = refreshVm.refreshed,
@@ -412,14 +444,18 @@ class MainActivity : ComponentActivity() {
                             onBack = back,
                         )
                     }
-                    is Screen.Player -> PlayerScreen(
-                        top.url,
-                        top.label,
-                        top.resume,
-                        resumeStore,
-                        onExit = back,
-                        live = top.live,
-                    )
+                    // Keyed: a resume link can replace one player with another, and the view
+                    // is bound to its player only when it is made.
+                    is Screen.Player -> key(top.url) {
+                        PlayerScreen(
+                            top.url,
+                            top.label,
+                            top.resume,
+                            resumeStore,
+                            onExit = back,
+                            live = top.live,
+                        )
+                    }
                 }
             }
             if (refreshState == RefreshState.Refreshing && hasTopMenu(top)) {

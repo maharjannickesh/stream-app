@@ -9,7 +9,7 @@ import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.json.encodeToStream
 
 internal const val STARTED_MIN = 0.03f
-private const val DONE = 0.95f
+internal const val DONE = 0.95f
 private const val MAX = 10
 // More than [MAX], so entries too barely started to show are not lost at once.
 private const val KEPT = 50

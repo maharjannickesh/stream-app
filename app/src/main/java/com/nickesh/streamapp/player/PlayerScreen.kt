@@ -74,6 +74,7 @@ import com.nickesh.streamapp.data.startPosition
 import com.nickesh.streamapp.ui.glass
 import com.nickesh.streamapp.ui.theme.Tokens
 import com.nickesh.streamapp.ui.tvFocusable
+import com.nickesh.streamapp.watchnext.WatchNextPublisher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -136,21 +137,27 @@ fun PlayerScreen(
             }
     }
     // Written on this thread: the file is small, and Home must find it written when it comes back.
-    fun save() {
-        if (resume == null) return
+    fun save(): ResumeItem? {
+        if (resume == null) return null
         // An idle player failed or never started, and its position says nothing.
-        if (player.playbackState == Player.STATE_IDLE) return
-        progressToSave(
+        if (player.playbackState == Player.STATE_IDLE) return null
+        return progressToSave(
             resume,
             store.find(resume.key),
             player.currentPosition,
             player.duration,
             System.currentTimeMillis(),
-        )?.let(store::upsert)
+        )?.also(store::upsert)
+    }
+    val watchNext = remember { WatchNextPublisher(context) }
+    // On leaving, not with every save: the TV's row is only seen once the player is out of the way.
+    // A finished item is taken out of the row, as the store has taken it out.
+    fun saveAndPublish() {
+        save()?.let(watchNext::publish)
     }
     DisposableEffect(player) {
         onDispose {
-            save()
+            saveAndPublish()
             player.release()
         }
     }
@@ -163,7 +170,7 @@ fun PlayerScreen(
     // Otherwise the sound carries on after the TV's Home button.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         player.pause()
-        save()
+        saveAndPublish()
     }
     BackHandler(onBack = onExit)
 
