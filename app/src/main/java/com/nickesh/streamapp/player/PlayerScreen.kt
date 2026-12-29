@@ -104,6 +104,8 @@ fun PlayerScreen(
     store: ResumeStore,
     onExit: () -> Unit,
     live: Boolean = false,
+    /** The copies of what is playing, [url] among them. */
+    sources: List<PlayerSource> = emptyList(),
 ) {
     val context = LocalContext.current
     val player = remember(url) {

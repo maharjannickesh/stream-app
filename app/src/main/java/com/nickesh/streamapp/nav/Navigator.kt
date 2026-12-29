@@ -4,6 +4,7 @@ import com.nickesh.streamapp.data.Kind
 import com.nickesh.streamapp.data.PlayableTitle
 import com.nickesh.streamapp.data.ResumeItem
 import com.nickesh.streamapp.home.MenuItem
+import com.nickesh.streamapp.player.PlayerSource
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,6 +35,8 @@ sealed interface Screen {
         val live: Boolean = false,
         /** Set for a player opened by a link, so that each is a new one; 0 otherwise. */
         val request: Int = 0,
+        /** The copies of what is playing, to switch between; empty when there is no choice. */
+        val sources: List<PlayerSource> = emptyList(),
     ) : Screen {
         // The url carries the provider password.
         override fun toString() = "Player(label=$label)"
@@ -85,9 +88,14 @@ class Navigator {
      * Plays over Home what a link from outside the app asked for. It is a new player even if the same
      * title is already up: that one was paused when the app was left.
      */
-    fun playFromLink(url: String, label: String, resume: ResumeItem?) {
+    fun playFromLink(
+        url: String,
+        label: String,
+        resume: ResumeItem?,
+        sources: List<PlayerSource> = emptyList(),
+    ) {
         selectSection(MenuItem.HOME)
-        push(Screen.Player(url, label, resume, request = ++linkRequests))
+        push(Screen.Player(url, label, resume, request = ++linkRequests, sources = sources))
     }
 
     fun openGenre(kind: Kind, id: Int, name: String) = push(Screen.Genre(kind, id, name))

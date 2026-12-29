@@ -9,6 +9,8 @@ import com.nickesh.streamapp.data.PlayableTitle
 import com.nickesh.streamapp.data.ProviderEntry
 import com.nickesh.streamapp.data.ProviderEpisode
 import com.nickesh.streamapp.data.TitleDetails
+import com.nickesh.streamapp.player.PlayerSource
+import com.nickesh.streamapp.player.sourceLabel
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +21,9 @@ import kotlinx.coroutines.launch
 
 /** How many copies of a series are asked for episodes before giving up. */
 private const val MAX_SOURCES_TRIED = 3
+
+/** How many copies of a series are asked for episodes, to offer the player a choice of them. */
+private const val MAX_EPISODE_SOURCES = 8
 
 sealed interface Episodes {
     object Loading : Episodes
@@ -57,6 +62,8 @@ class TitleViewModel(
     private var detailsJob: Job? = null
     private var episodesJob: Job? = null
     private val metaLoading = mutableSetOf<Int>()
+    /** The episodes of each copy of the series that has answered, by its provider id. */
+    private val episodesBySource = mutableMapOf<Int, Map<Int, List<ProviderEpisode>>>()
 
     /** Fetches whatever is still missing, so calling it again retries what failed. */
     fun load() {
@@ -86,20 +93,43 @@ class TitleViewModel(
         _state.update { it.copy(focusedEpisode = number) }
     }
 
+    /** The copies of [episode] known so far, in the order of the series' sources. */
+    fun episodeSources(episode: ProviderEpisode): List<PlayerSource> =
+        title.sources.mapNotNull { source ->
+            episodesBySource[source.id]?.get(episode.season)
+                ?.firstOrNull { it.number == episode.number }
+                ?.let { PlayerSource(sourceLabel(source), episodeUrl(it)) }
+        }
+
     private suspend fun fetchEpisodes() {
         var failed = false
         for (source in title.sources.take(MAX_SOURCES_TRIED)) {
             val bySeason = attempt("Episodes") { loadEpisodes(source.id) }
             if (bySeason == null) {
                 failed = true
-            } else if (bySeason.isNotEmpty()) {
+                continue
+            }
+            episodesBySource[source.id] = bySeason
+            if (bySeason.isNotEmpty()) {
                 val ready = Episodes.Ready(bySeason)
                 _state.update { it.copy(episodes = ready, season = ready.firstSeason) }
                 loadMeta(ready.firstSeason)
+                loadOtherSources()
                 return
             }
         }
         _state.update { it.copy(episodes = if (failed) Episodes.Failed else Episodes.Unavailable) }
+    }
+
+    /** One at a time and behind the page, which does not wait for them. */
+    private fun loadOtherSources() {
+        viewModelScope.launch {
+            for (source in title.sources.take(MAX_EPISODE_SOURCES)) {
+                if (source.id in episodesBySource) continue
+                attempt("Episodes") { loadEpisodes(source.id) }
+                    ?.let { episodesBySource[source.id] = it }
+            }
+        }
     }
 
     /** Names, lengths and stills. Episodes play without them, so a failure only leaves them out. */

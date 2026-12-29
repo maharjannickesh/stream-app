@@ -82,6 +82,7 @@ import com.nickesh.streamapp.nav.Navigator
 import com.nickesh.streamapp.nav.Screen
 import com.nickesh.streamapp.nav.sectionOf
 import com.nickesh.streamapp.player.PlayerScreen
+import com.nickesh.streamapp.player.PlayerSource
 import com.nickesh.streamapp.refresh.Notice
 import com.nickesh.streamapp.refresh.NoticePill
 import com.nickesh.streamapp.refresh.PROACTIVE_THRESHOLD_MS
@@ -320,20 +321,27 @@ class MainActivity : ComponentActivity() {
         val open = { title: PlayableTitle -> navigator.push(Screen.Title(title)) }
 
         val back: () -> Unit = { if (navigator.pop()) saved.removeState(stateKey(top)) }
-        val play = { url: String, label: String, resume: ResumeItem?, live: Boolean ->
-            navigator.push(Screen.Player(url, label, resume, live))
+        val play = { url: String, label: String, resume: ResumeItem?, live: Boolean,
+                     sources: List<PlayerSource> ->
+            navigator.push(Screen.Player(url, label, resume, live, sources = sources))
         }
         // A live channel: nothing to resume, and no seeking. Its URL is only ever built here.
-        val playChannel = { ch: Channel -> play(xtream.liveUrl(ch.streamId), ch.name, null, true) }
+        val playChannel = { ch: Channel ->
+            play(xtream.liveUrl(ch.streamId), ch.name, null, true, emptyList())
+        }
         // Films and episodes, which can be sought.
-        val playVod = { url: String, label: String, resume: ResumeItem? ->
-            play(url, label, resume, false)
+        val playVod = { url: String, label: String, resume: ResumeItem?,
+                        sources: List<PlayerSource> ->
+            play(url, label, resume, false, sources)
         }
         // The slideshow's Play. A series has no one thing to play, so it opens its page.
         val playSlide = { title: PlayableTitle ->
             when (title.summary.kind) {
                 Kind.MOVIE -> title.sources.firstOrNull()
-                    ?.let { playVod(xtream.movieUrl(it), title.summary.title, movieResume(title.summary, it)) }
+                    ?.let {
+                        val resume = movieResume(title.summary, it)
+                        playVod(xtream.movieUrl(it), title.summary.title, resume, emptyList())
+                    }
                     ?: Unit
                 Kind.SERIES -> open(title)
             }
@@ -352,7 +360,7 @@ class MainActivity : ComponentActivity() {
                         home,
                         onOpenTitle = open,
                         onPlay = playSlide,
-                        onResume = { item -> playVod(resumeUrl(item), item.title, item) },
+                        onResume = { item -> playVod(resumeUrl(item), item.title, item, emptyList()) },
                         active = section,
                         onSelect = navigator::selectSection,
                         refreshed = refreshVm.refreshed,
@@ -461,6 +469,7 @@ class MainActivity : ComponentActivity() {
                             resumeStore,
                             onExit = back,
                             live = top.live,
+                            sources = top.sources,
                         )
                     }
                 }
