@@ -1,5 +1,7 @@
 package com.nickesh.streamapp.services
 
+import com.nickesh.streamapp.data.AdultGate
+import com.nickesh.streamapp.data.GATE_CONFIRMATION
 import com.nickesh.streamapp.data.Kind
 import com.nickesh.streamapp.data.PlayableTitle
 import com.nickesh.streamapp.data.TitleSummary
@@ -9,7 +11,10 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -33,7 +38,10 @@ class SearchViewModelTest {
     fun setUp() = Dispatchers.setMain(dispatcher)
 
     @After
-    fun tearDown() = Dispatchers.resetMain()
+    fun tearDown() {
+        AdultGate.hide()
+        Dispatchers.resetMain()
+    }
 
     private fun title(id: Int) = PlayableTitle(
         TitleSummary(id, Kind.MOVIE, "Title $id", null, null, null, emptyList(), null, null),
@@ -217,5 +225,42 @@ class SearchViewModelTest {
         advanceUntilIdle()
         assertFalse(vm.state.value.failed)
         assertFalse(vm.state.value.loading)
+    }
+
+    @Test
+    fun aSecretPhraseFlipsTheGateInsteadOfSearching() = runTest(dispatcher) {
+        val vm = viewModel { _, _ -> page(1, more = false) }
+        val notices = mutableListOf<String>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.notices.toList(notices)
+        }
+        vm.onQuery("title")
+        advanceUntilIdle()
+
+        vm.onQuery(" I Love  Boobies ")
+        advanceUntilIdle()
+
+        assertTrue(AdultGate.unlocked.value)
+        assertEquals(SearchState(), vm.state.value)
+        assertEquals(listOf("title" to 1), asked)
+        assertEquals(listOf(GATE_CONFIRMATION), notices)
+
+        vm.onQuery("i hate boobies")
+        advanceUntilIdle()
+
+        assertFalse(AdultGate.unlocked.value)
+        assertEquals(listOf("title" to 1), asked)
+        assertEquals(listOf(GATE_CONFIRMATION, GATE_CONFIRMATION), notices)
+    }
+
+    @Test
+    fun aSecretPhraseCallsOffTheSearchStillWaiting() = runTest(dispatcher) {
+        val vm = viewModel { _, _ -> page(1, more = false) }
+        vm.onQuery("i love boobie")
+        vm.onQuery("i love boobies")
+        advanceUntilIdle()
+
+        assertTrue(asked.isEmpty())
+        assertEquals(SearchState(), vm.state.value)
     }
 }

@@ -1,6 +1,8 @@
 package com.nickesh.streamapp.live
 
+import com.nickesh.streamapp.data.AdultGate
 import com.nickesh.streamapp.data.Channel
+import com.nickesh.streamapp.data.GATE_CONFIRMATION
 import com.nickesh.streamapp.data.Scope
 import java.io.IOException
 import kotlin.coroutines.CoroutineContext
@@ -9,6 +11,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -34,7 +37,10 @@ class LiveSearchViewModelTest {
     fun setUp() = Dispatchers.setMain(dispatcher)
 
     @After
-    fun tearDown() = Dispatchers.resetMain()
+    fun tearDown() {
+        AdultGate.hide()
+        Dispatchers.resetMain()
+    }
 
     private fun channel(id: Int, name: String) =
         Channel(id, name, null, null, "c", "UK", false)
@@ -319,5 +325,31 @@ class LiveSearchViewModelTest {
         advanceUntilIdle()
         assertEquals(listOf(1, 3), vm.ids)
         assertFalse(vm.state.value.loading)
+    }
+
+    @Test
+    fun aSecretPhraseFlipsTheGateInsteadOfSearching() = runTest(dispatcher) {
+        val vm = viewModel()
+        val notices = mutableListOf<String>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.notices.toList(notices)
+        }
+        vm.setScope(Scope.ALL)
+        vm.onQuery("i love boobie")
+        vm.onQuery(" I Love  Boobies ")
+        advanceUntilIdle()
+
+        assertTrue(AdultGate.unlocked.value)
+        // The chosen scope is not part of the search that was typed.
+        assertEquals(LiveSearchState(scope = Scope.ALL), vm.state.value)
+        assertTrue(asked.isEmpty())
+        assertEquals(listOf(GATE_CONFIRMATION), notices)
+
+        vm.onQuery("i hate boobies")
+        advanceUntilIdle()
+
+        assertFalse(AdultGate.unlocked.value)
+        assertTrue(asked.isEmpty())
+        assertEquals(listOf(GATE_CONFIRMATION, GATE_CONFIRMATION), notices)
     }
 }

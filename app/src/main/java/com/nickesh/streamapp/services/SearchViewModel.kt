@@ -2,6 +2,9 @@ package com.nickesh.streamapp.services
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nickesh.streamapp.data.AdultFilter
+import com.nickesh.streamapp.data.AdultGate
+import com.nickesh.streamapp.data.GATE_CONFIRMATION
 import com.nickesh.streamapp.data.Kind
 import com.nickesh.streamapp.data.PlayableTitle
 import com.nickesh.streamapp.home.key
@@ -10,8 +13,11 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -37,10 +43,22 @@ class SearchViewModel(
     private val _state = MutableStateFlow(SearchState())
     val state: StateFlow<SearchState> = _state.asStateFlow()
 
+    private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    /** Words for the screen to show once, in passing. */
+    val notices: SharedFlow<String> = _notices.asSharedFlow()
+
     private var nextPage = 1
     private var job: Job? = null
 
     fun onQuery(text: String) {
+        AdultFilter.matchPhrase(text)?.let { toggle ->
+            job?.cancel()
+            nextPage = 1
+            _state.value = SearchState()
+            AdultGate.apply(toggle)
+            _notices.tryEmit(GATE_CONFIRMATION)
+            return
+        }
         // The same search, though the text may differ by a space.
         if (text.trim() == _state.value.query.trim()) {
             _state.update { it.copy(query = text) }

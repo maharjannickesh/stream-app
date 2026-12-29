@@ -1,5 +1,6 @@
 package com.nickesh.streamapp.live
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -51,6 +52,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
@@ -158,8 +160,7 @@ fun LiveScreen(
         }
     }
 
-    // Back closes search first, before the section's Back (which goes Home).
-    BackHandler(enabled = searchActive) {
+    fun closeSearch() {
         searchActive = false
         inGrid = false
         returningFromSearch = true
@@ -168,6 +169,19 @@ fun LiveScreen(
         scope.launch {
             withFrameNanos {}
             searchFocus.requestFocus()
+        }
+    }
+
+    // Back closes search first, before the section's Back (which goes Home).
+    BackHandler(enabled = searchActive) { closeSearch() }
+
+    val context = LocalContext.current
+    LaunchedEffect(searchVm) {
+        searchVm.notices.collect {
+            // Closing also drops the field, and with it the words still typed there.
+            keyboard?.hide()
+            closeSearch()
+            Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
         }
     }
 

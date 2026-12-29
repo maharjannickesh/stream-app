@@ -2,8 +2,11 @@ package com.nickesh.streamapp.live
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nickesh.streamapp.data.AdultFilter
+import com.nickesh.streamapp.data.AdultGate
 import com.nickesh.streamapp.data.Channel
 import com.nickesh.streamapp.data.DEFAULT_LIVE_REGIONS
+import com.nickesh.streamapp.data.GATE_CONFIRMATION
 import com.nickesh.streamapp.data.RegionNames
 import com.nickesh.streamapp.data.Scope
 import java.util.logging.Logger
@@ -16,8 +19,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -51,12 +57,23 @@ class LiveSearchViewModel(
     private val _state = MutableStateFlow(LiveSearchState())
     val state: StateFlow<LiveSearchState> = _state.asStateFlow()
 
+    private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    /** Words for the screen to show once, in passing. */
+    val notices: SharedFlow<String> = _notices.asSharedFlow()
+
     // Loads under way, shared by the searches that need them. They run apart from the search, so
     // that typing does not restart one.
     private val loading = mutableMapOf<Scope, Deferred<List<Channel>?>>()
     private var job: Job? = null
 
     fun onQuery(q: String) {
+        AdultFilter.matchPhrase(q)?.let { toggle ->
+            job?.cancel()
+            _state.update { LiveSearchState(scope = it.scope) }
+            AdultGate.apply(toggle)
+            _notices.tryEmit(GATE_CONFIRMATION)
+            return
+        }
         val current = _state.value
         _state.update { it.copy(query = q) }
         // The same search, though the text may differ by a space.
