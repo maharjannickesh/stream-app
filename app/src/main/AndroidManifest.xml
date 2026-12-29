@@ -3,11 +3,8 @@
 
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
-    <!-- RECORD_AUDIO would otherwise make a built-in microphone mandatory. -->
-    <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <!-- The voice search opens the system recognizer in another app; API 30+ needs it listed. -->
     <queries>

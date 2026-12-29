@@ -62,7 +62,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
@@ -145,7 +144,6 @@ fun SearchBar(
     val hasText = query.isNotBlank()
 
     // The spoken words drop straight into the query; a missing recognizer is a no-op.
-    val context = LocalContext.current
     val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { onQuery(it) }
     }
@@ -410,11 +408,15 @@ fun SearchResults(
                 onRetry = onRetry,
                 onOpenTitle = onOpenTitle,
             )
-            state.failed -> Message("Couldn't search. Check your connection and try again.") {
-                RetryButton(retryFocus, onUp = { fieldFocus.requestFocus() }) {
-                    // The button is about to go, and would take focus with it.
-                    fieldFocus.requestFocus()
-                    onRetry()
+            state.failed -> {
+                // The grid is not here to carry focus down, so DOWN from the bar lands on Retry.
+                SideEffect { onEnter { retryFocus.requestFocus() } }
+                Message("Couldn't search. Check your connection and try again.") {
+                    RetryButton(retryFocus, onUp = { fieldFocus.requestFocus() }) {
+                        // The button is about to go, and would take focus with it.
+                        fieldFocus.requestFocus()
+                        onRetry()
+                    }
                 }
             }
             state.query.isBlank() -> Message("Type a title to search.")
