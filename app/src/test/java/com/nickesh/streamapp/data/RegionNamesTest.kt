@@ -33,4 +33,30 @@ class RegionNamesTest {
     fun of_unknownCodeStaysTheCode() {
         assertEquals("ZZ", RegionNames.of("ZZ"))
     }
+
+    // Every provider override, name and flag together, so a typo in any one is caught. These must
+    // stay in step with Continents.providerCodes.
+    @Test
+    fun providerOverrides_nameAndFlagForEach() {
+        val expected = listOf(
+            Triple("UK", "United Kingdom", "🇬🇧"),
+            Triple("NEPAL", "Nepal", "🇳🇵"),
+            Triple("ASIA", "Asia", "🌏"),
+            Triple("OTHER", "Other", "🌐"),
+            Triple("AFR", "Africa", "🌍"),
+            Triple("KU", "Kurdistan", "🌐"),
+            Triple("AG", "Afghanistan", "🇦🇫"),
+            Triple("BH", "Bosnia & Herzegovina", "🇧🇦"),
+            Triple("TN", "Taiwan", "🇹🇼"),
+            Triple("CG", "Montenegro", "🇲🇪"),
+            Triple("SR", "Serbia", "🇷🇸"),
+            Triple("SU", "Suriname", "🇸🇷"),
+            Triple("LA", "Latin America", "🌎"),
+            Triple("MA", "Malaysia & Malta", "🌐"),
+        )
+        expected.forEach { (code, name, flag) ->
+            assertEquals("name of $code", name, RegionNames.of(code))
+            assertEquals("flag of $code", flag, LiveNaming.flag(code))
+        }
+    }
 }
