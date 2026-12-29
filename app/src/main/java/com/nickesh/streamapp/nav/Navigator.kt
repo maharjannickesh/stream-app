@@ -14,7 +14,6 @@ sealed interface Screen {
     object Settings : Screen
     /** Shown in place of everything until the app is configured. */
     object Setup : Screen
-    data class Placeholder(val item: MenuItem) : Screen
     /** The base of the Movies and Series sections. */
     data class Category(val kind: Kind) : Screen
     data class Genre(val kind: Kind, val genreId: Int, val name: String) : Screen
@@ -40,7 +39,6 @@ sealed interface Screen {
 /** The section a screen belongs to; null for the screens that do not draw one as active. */
 fun sectionOf(screen: Screen): MenuItem? = when (screen) {
     Screen.Home -> MenuItem.HOME
-    is Screen.Placeholder -> screen.item
     is Screen.Category -> screen.kind.section
     is Screen.Genre -> screen.kind.section
     Screen.Live, Screen.LiveCountries, is Screen.LiveCountry, is Screen.LiveSection ->
@@ -66,14 +64,13 @@ class Navigator {
 
     /** Jumps to a section, dropping whatever was stacked: there is no Back between sections. */
     fun selectSection(item: MenuItem) {
-        // Settings is not a section: it stacks, so Back returns to where it was opened from.
-        if (item == MenuItem.SETTINGS) return push(Screen.Settings)
         val base = when (item) {
             MenuItem.HOME -> Screen.Home
             MenuItem.MOVIES -> Screen.Category(Kind.MOVIE)
             MenuItem.SERIES -> Screen.Category(Kind.SERIES)
             MenuItem.LIVE_TV -> Screen.Live
-            else -> Screen.Placeholder(item)
+            // Settings is not a section: it stacks, so Back returns to where it was opened from.
+            MenuItem.SETTINGS -> return push(Screen.Settings)
         }
         _stack.value = listOf(base)
     }

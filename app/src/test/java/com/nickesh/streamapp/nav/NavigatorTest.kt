@@ -20,19 +20,27 @@ class NavigatorTest {
     private val player = Screen.Player("http://example.invalid/a", "A", resume = null)
 
     @Test
+    fun menu_hasTheFourSectionsAndSettings() {
+        assertEquals(
+            listOf("HOME", "MOVIES", "SERIES", "LIVE_TV", "SETTINGS"),
+            MenuItem.entries.map { it.name },
+        )
+    }
+
+    @Test
     fun selectSection_leavesOnlyThatSection() {
         val navigator = Navigator()
         navigator.push(title)
 
-        navigator.selectSection(MenuItem.AI)
+        navigator.selectSection(MenuItem.LIVE_TV)
 
-        assertEquals(listOf(Screen.Placeholder(MenuItem.AI)), navigator.stack.value)
+        assertEquals(listOf(Screen.Live), navigator.stack.value)
     }
 
     @Test
     fun selectSection_home_leavesOnlyHome() {
         val navigator = Navigator()
-        navigator.selectSection(MenuItem.AI)
+        navigator.selectSection(MenuItem.LIVE_TV)
 
         navigator.selectSection(MenuItem.HOME)
 
@@ -55,7 +63,7 @@ class NavigatorTest {
     @Test
     fun sectionOf_isNullForStackedScreens() {
         assertEquals(MenuItem.HOME, sectionOf(Screen.Home))
-        assertEquals(MenuItem.LIVE_TV, sectionOf(Screen.Placeholder(MenuItem.LIVE_TV)))
+        assertEquals(MenuItem.LIVE_TV, sectionOf(Screen.Live))
         assertNull(sectionOf(title))
         assertNull(sectionOf(player))
     }
@@ -63,13 +71,13 @@ class NavigatorTest {
     @Test
     fun selectSection_settings_stacksOverTheSection() {
         val navigator = Navigator()
-        navigator.selectSection(MenuItem.AI)
+        navigator.selectSection(MenuItem.LIVE_TV)
 
         navigator.selectSection(MenuItem.SETTINGS)
         navigator.selectSection(MenuItem.SETTINGS)
 
         assertEquals(
-            listOf(Screen.Placeholder(MenuItem.AI), Screen.Settings),
+            listOf(Screen.Live, Screen.Settings),
             navigator.stack.value,
         )
         assertNull(sectionOf(Screen.Settings))

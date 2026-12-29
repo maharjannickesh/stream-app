@@ -90,7 +90,6 @@ import com.nickesh.streamapp.services.RefreshToastView
 import com.nickesh.streamapp.services.SearchViewModel
 import com.nickesh.streamapp.title.TitleScreen
 import com.nickesh.streamapp.title.TitleViewModel
-import com.nickesh.streamapp.ui.PlaceholderScreen
 import com.nickesh.streamapp.ui.settings.SettingsScreen
 import com.nickesh.streamapp.ui.settings.SetupScreen
 import com.nickesh.streamapp.ui.settings.accountChanged
@@ -322,10 +321,6 @@ class MainActivity : ComponentActivity() {
                     is Screen.Title -> key(stateKey(top)) {
                         TitleScreen(titleViewModel(top.title), onPlay = playVod, onTrailer = ::openTrailer)
                     }
-                    is Screen.Placeholder -> PlaceholderScreen(
-                        active = section,
-                        onSelect = navigator::selectSection,
-                    )
                     is Screen.Category -> key(stateKey(top)) {
                         CategoryScreen(
                             vm = categoryViewModel(top.kind),
@@ -540,7 +535,6 @@ class MainActivity : ComponentActivity() {
 private fun stateKey(screen: Screen): String = when (screen) {
     Screen.Home -> "home"
     is Screen.Title -> "title-${screen.title.summary.kind}-${screen.title.summary.tmdbId}"
-    is Screen.Placeholder -> "placeholder-${screen.item}"
     is Screen.Category -> "category-${screen.kind}"
     is Screen.Genre -> "genre-${screen.kind}-${screen.genreId}"
     Screen.Settings -> "settings"
@@ -555,7 +549,7 @@ private fun stateKey(screen: Screen): String = when (screen) {
 /** The screens with the nav across the top, which have room beside it. */
 private fun hasTopMenu(screen: Screen): Boolean = when (screen) {
     Screen.Home, Screen.Settings, Screen.Live,
-    is Screen.Placeholder, is Screen.Category, is Screen.Genre,
+    is Screen.Category, is Screen.Genre,
     -> true
     Screen.Setup, Screen.LiveCountries,
     is Screen.LiveCountry, is Screen.LiveSection, is Screen.Title, is Screen.Player,

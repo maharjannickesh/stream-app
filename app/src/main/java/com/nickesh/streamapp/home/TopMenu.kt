@@ -39,7 +39,7 @@ import com.nickesh.streamapp.ui.onDpad
 import com.nickesh.streamapp.ui.ringedPill
 import com.nickesh.streamapp.ui.theme.Tokens
 
-enum class MenuItem { HOME, MOVIES, SERIES, LIVE_TV, AI, SETTINGS }
+enum class MenuItem { HOME, MOVIES, SERIES, LIVE_TV, SETTINGS }
 
 /** The room the nav takes at the top of a section page, for laying out what goes under it. */
 val NavHeight = 132.dp
@@ -51,10 +51,6 @@ private fun icon(path: String): ImageVector =
         defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f,
     ).addPath(addPathNodes(path), fill = SolidColor(Color.White)).build()
 
-private val SparkleIcon = icon(
-    "M11,2L13.2,8.8L20,11L13.2,13.2L11,20L8.8,13.2L2,11L8.8,8.8ZM19,15L20,18L23,19L20,20L19,23" +
-        "L18,20L15,19L18,18Z",
-)
 private val GearIcon = icon(
     "M19.14,12.94c0.04,-0.3 0.06,-0.61 0.06,-0.94c0,-0.32 -0.02,-0.64 -0.07,-0.94l2.03,-1.58" +
         "c0.18,-0.14 0.23,-0.41 0.12,-0.61l-1.92,-3.32c-0.12,-0.22 -0.37,-0.29 -0.59,-0.22" +
@@ -70,7 +66,7 @@ private val GearIcon = icon(
 )
 
 /**
- * The nav shared by the section pages: the section pills centred, AI and Settings in the right
+ * The nav shared by the section pages: the section pills centred, Settings in the right
  * corner, and [active] filled in. [menuFocus] lands on the active pill.
  */
 @Composable
@@ -139,16 +135,7 @@ fun TopMenu(
                 ) { onSelect(item) }
             }
         }
-        Row(
-            Modifier.align(Alignment.TopEnd).padding(top = top, end = Tokens.SafeH - RingInset),
-            horizontalArrangement = Arrangement.spacedBy(spacing),
-        ) {
-            MenuButton(
-                "AI",
-                current = active == MenuItem.AI,
-                modifier = Modifier.landing(MenuItem.AI),
-                icon = SparkleIcon,
-            ) { onSelect(MenuItem.AI) }
+        Row(Modifier.align(Alignment.TopEnd).padding(top = top, end = Tokens.SafeH - RingInset)) {
             MenuButton(
                 null,
                 current = active == MenuItem.SETTINGS,
