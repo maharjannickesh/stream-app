@@ -199,7 +199,7 @@ fun PlayerScreen(
     var resolvedSources by remember(url) { mutableStateOf(sources) }
     // Cancelled with the screen, so leaving the player drops the lookup.
     LaunchedEffect(url) {
-        if (sources.isEmpty() && sourceLoader != null) resolvedSources = sourceLoader()
+        if (sources.isEmpty() && sourceLoader != null) resolvedSources = withPlaying(sourceLoader(), url)
     }
     // Added once there is a choice, which may be after the controls are made.
     val hasChoice = shouldShowSourcesButton(resolvedSources)

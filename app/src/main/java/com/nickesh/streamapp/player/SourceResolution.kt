@@ -21,3 +21,11 @@ fun episodeSourcesFrom(
     bySeason[season]?.firstOrNull { it.number == episode }
         ?.let { PlayerSource(sourceLabel(copy), episodeUrl(it)) }
 }
+
+/**
+ * [found], with the stream at [url] put first if it is not among them, so that it can be seen and
+ * gone back to. With nothing found there is still no choice.
+ */
+fun withPlaying(found: List<PlayerSource>, url: String): List<PlayerSource> =
+    if (found.isEmpty() || found.any { it.url == url }) found
+    else listOf(PlayerSource("Current", url)) + found

@@ -46,4 +46,21 @@ class SourceResolutionTest {
         assertEquals(emptyList<PlayerSource>(), episodeSourcesFrom(copies, 9, 1) { "u" })
         assertEquals(emptyList<PlayerSource>(), episodeSourcesFrom(copies, 1, 9) { "u" })
     }
+
+    private val found = listOf(PlayerSource("4K", "u/1"), PlayerSource("FR", "u/2"))
+
+    @Test
+    fun withPlayingLeavesAListThatHasTheStreamAsItIs() {
+        assertEquals(found, withPlaying(found, "u/2"))
+    }
+
+    @Test
+    fun withPlayingPutsAMissingStreamFirst() {
+        assertEquals(listOf(PlayerSource("Current", "u/9")) + found, withPlaying(found, "u/9"))
+    }
+
+    @Test
+    fun withPlayingKeepsNothingFoundEmpty() {
+        assertEquals(emptyList<PlayerSource>(), withPlaying(emptyList(), "u/9"))
+    }
 }
