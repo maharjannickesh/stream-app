@@ -42,7 +42,7 @@ object LiveNaming {
         "US" to "🇺🇸", "UK" to "🇬🇧", "NEPAL" to "🇳🇵", "ES" to "🇪🇸",
         "DE" to "🇩🇪", "FR" to "🇫🇷", "CA" to "🇨🇦", "NL" to "🇳🇱", "SE" to "🇸🇪",
         "IT" to "🇮🇹", "TR" to "🇹🇷", "PL" to "🇵🇱", "AL" to "🇦🇱", "DK" to "🇩🇰", "GR" to "🇬🇷",
-        "NO" to "🇳🇴", "PT" to "🇵🇹", "BE" to "🇧🇪",
+        "NO" to "🇳🇴", "PT" to "🇵🇹", "BE" to "🇧🇪", "AR" to "🇦🇷",
     )
 
     /** Splits a category name into its upper-cased region prefix and the rest. */

@@ -105,8 +105,8 @@ class LiveNamingTest {
         assertEquals("🇺🇸", LiveNaming.flag("US"))
         assertEquals("🇬🇧", LiveNaming.flag("UK"))
         assertEquals("🇳🇵", LiveNaming.flag("NEPAL"))
+        assertEquals("🇦🇷", LiveNaming.flag("AR"))
         assertEquals("🌐", LiveNaming.flag("ASIA"))
-        assertEquals("🌐", LiveNaming.flag("AR"))
         assertEquals("🌐", LiveNaming.flag("ZZ"))
     }
 
@@ -121,7 +121,7 @@ class LiveNamingTest {
     @Test
     fun regionNames_areFullNamesOrElseTheCode() {
         assertEquals("United States", RegionNames.of("US"))
-        assertEquals("Arabic", RegionNames.of("AR"))
+        assertEquals("Argentina", RegionNames.of("AR"))
         assertEquals("Belgium", RegionNames.of("BE"))
         assertEquals("Albania", RegionNames.of("AL"))
         assertEquals("ZZ", RegionNames.of("ZZ"))
