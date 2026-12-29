@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
@@ -96,12 +97,17 @@ fun CategoryScreen(
     var searchActive by rememberSaveable { mutableStateOf(false) }
     // Which side of the search mode focus was on, so returning from a title lands back there.
     var inGrid by rememberSaveable { mutableStateOf(false) }
+    // True from the moment search is collapsed until focus settles back on the browse view, so the
+    // re-added browse layer does not grab focus off the magnifier (snap() reaches 0 at once).
+    var returningFromSearch by remember { mutableStateOf(false) }
     val retryFocus = remember { FocusRequester() }
     val searchFocus = remember { FocusRequester() }
     val fieldFocus = remember { FocusRequester() }
     // Set by the browse content and the results grid, each of which alone can scroll to its first row.
     val enterContent = remember { arrayOf<() -> Unit>({}) }
     val enterResults = remember { arrayOf<() -> Unit>({}) }
+    // Hoisted so the browse list keeps its scroll when its layer leaves composition during a search.
+    val browseListState = rememberLazyListState()
     val keyboard = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
 
@@ -109,6 +115,7 @@ fun CategoryScreen(
     BackHandler(enabled = searchActive) {
         searchActive = false
         inGrid = false
+        returningFromSearch = true
         // Fresh next time it is opened.
         searchVm.onQuery("")
         scope.launch {
@@ -142,8 +149,10 @@ fun CategoryScreen(
     // Both sit composed only mid-crossfade. Focus is moved explicitly on every toggle regardless.
     val showBrowse = searchProgress < 1f
     val showResults = searchProgress > 0f
-    // While a crossfade is under way the browse view must not grab focus from the search bar.
-    val browseFocusSuppressed = searchActive || searchProgress > 0f
+    // While a crossfade is under way — and across a reduced-motion collapse, where searchProgress
+    // snaps to 0 at once but focus has yet to reach the magnifier — the browse view must not grab
+    // focus from the search bar.
+    val browseFocusSuppressed = searchActive || searchProgress > 0f || returningFromSearch
 
     Box(Modifier.fillMaxSize().background(Tokens.Background)) {
         // The browse view, dimmed out while searching. Its focus is not grabbed then.
@@ -176,7 +185,12 @@ fun CategoryScreen(
                         current.home,
                         savedRow = row,
                         suppressFocus = browseFocusSuppressed,
-                        onRow = { row = it },
+                        listState = browseListState,
+                        // Focus has reached the browse view, so a later restore is wanted again.
+                        onRow = {
+                            row = it
+                            returningFromSearch = false
+                        },
                         onEnter = { enterContent[0] = it },
                         menuFocus = menuFocus,
                         // Above the top browse row sits the search affordance, not the nav.
@@ -230,7 +244,10 @@ fun CategoryScreen(
             active = active,
             menuFocus = menuFocus,
             onSelect = onSelect,
-            onFocused = { row = ON_NAV },
+            onFocused = {
+                row = ON_NAV
+                returningFromSearch = false
+            },
             onDown = { if (searchActive) fieldFocus.requestFocus() else searchFocus.requestFocus() },
         )
     }
@@ -243,6 +260,7 @@ private fun Content(
     home: CategoryHome,
     savedRow: Int,
     suppressFocus: Boolean,
+    listState: LazyListState,
     onRow: (Int) -> Unit,
     onEnter: (() -> Unit) -> Unit,
     menuFocus: FocusRequester,
@@ -258,7 +276,6 @@ private fun Content(
     val heroRows = if (hasHero) 1 else 0
     val rows = heroRows + home.rails.size
     val focus = remember(rows) { List(rows) { FocusRequester() } }
-    val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var move by remember { mutableStateOf<Job?>(null) }
     var target by remember { mutableIntStateOf(0) }
