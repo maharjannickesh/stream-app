@@ -79,6 +79,7 @@ import com.nickesh.streamapp.ui.settings.SettingsScreen
 import com.nickesh.streamapp.ui.settings.SetupScreen
 import com.nickesh.streamapp.ui.settings.accountChanged
 import com.nickesh.streamapp.ui.settings.needsRebuild
+import com.nickesh.streamapp.ui.settings.regionsSignature
 import com.nickesh.streamapp.ui.settings.serverChanged
 import com.nickesh.streamapp.ui.settings.shouldClearLiveSaves
 import java.io.File
@@ -242,7 +243,11 @@ class MainActivity : ComponentActivity() {
                     active = section,
                     onSelect = navigator::selectSection,
                 )
-                Screen.Settings -> SettingsScreen(http, onSelect = navigator::selectSection)
+                Screen.Settings -> SettingsScreen(
+                    http,
+                    regions = countriesViewModel(),
+                    onSelect = navigator::selectSection,
+                )
                 Screen.Setup -> SetupScreen(http)
                 is Screen.Title -> key(stateKey(top)) {
                     TitleScreen(titleViewModel(top.title), onPlay = playVod, onTrailer = ::openTrailer)
@@ -276,6 +281,8 @@ class MainActivity : ComponentActivity() {
                 }
                 Screen.Live -> {
                     val vm = liveViewModel()
+                    // It may be one kept from before the regions were last changed.
+                    LaunchedEffect(vm) { vm.refreshShelves() }
                     LiveScreen(
                         vm = vm,
                         searchVm = liveSearchViewModel(),
@@ -370,7 +377,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun liveViewModel(): LiveViewModel =
-        viewModel(key = stateKey(Screen.Live)) {
+        viewModel(key = regionKey(stateKey(Screen.Live))) {
             // Locals: the view model outlives the activity.
             val repo = liveRepo
             val favorites = favoritesStore
@@ -399,7 +406,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun liveSearchViewModel(): LiveSearchViewModel =
-        viewModel(key = "search-live") {
+        viewModel(key = regionKey("search-live")) {
             val repo = liveRepo
             LiveSearchViewModel(index = repo::searchIndex)
         }
@@ -413,7 +420,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun liveSectionViewModel(type: String): LiveGridViewModel =
-        viewModel(key = stateKey(Screen.LiveSection(type))) {
+        viewModel(key = regionKey(stateKey(Screen.LiveSection(type)))) {
             LiveGridViewModel(page = liveRepo.sectionPager(type, LIVE_PAGE_SIZE))
         }
 
@@ -445,6 +452,12 @@ private fun stateKey(screen: Screen): String = when (screen) {
     is Screen.LiveSection -> "live-section-${screen.type}"
     is Screen.Player -> "player"
 }
+
+/**
+ * For a view model whose content depends on the chosen live regions: another choice gets a fresh one,
+ * with nothing else rebuilt.
+ */
+private fun regionKey(base: String): String = "$base#${regionsSignature(Config.current())}"
 
 /** Makes one dp one pixel of the 1920x1080 design, whatever density the TV reports. */
 @Composable

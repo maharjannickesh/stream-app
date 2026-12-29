@@ -58,7 +58,7 @@ import okhttp3.OkHttpClient
 
 private val RowShape = RoundedCornerShape(16.dp)
 // The column right of the fields, where Show sits.
-private val AsideWidth = 160.dp
+internal val AsideWidth = 160.dp
 private const val REQUIRED = "Fill in the server URL, username, password and TMDB key first."
 
 private enum class FieldType { URL, TEXT, PASSWORD, KEY }
@@ -78,7 +78,8 @@ internal fun CredentialForm(
     modifier: Modifier = Modifier,
     onUp: (() -> Unit)? = null,
 ) {
-    var draft by remember(saved) { mutableStateOf(saved) }
+    // Choosing live regions, which is done outside the form, must not drop unsaved edits.
+    var draft by remember(saved.copy(liveRegions = emptyList())) { mutableStateOf(saved) }
     var status by remember { mutableStateOf<ConnectionResult?>(null) }
     var testing by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
@@ -123,7 +124,7 @@ internal fun CredentialForm(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             PillButton(saveLabel, Modifier.focusRequester(saveFocus), primary = true) {
-                val config = draft.normalized()
+                val config = draftToSave(draft, saved)
                 testing?.cancel()
                 if (config.isConfigured) {
                     draft = config
@@ -152,7 +153,7 @@ internal fun CredentialForm(
 }
 
 @Composable
-private fun Section(title: String) {
+internal fun Section(title: String) {
     Text(
         title.uppercase(),
         Modifier.padding(top = 9.dp),
@@ -250,7 +251,7 @@ private fun ChoiceRow(label: String, value: String, down: FocusRequester, onClic
 }
 
 @Composable
-private fun FieldFrame(
+internal fun FieldFrame(
     label: String,
     modifier: Modifier,
     content: @Composable RowScope.() -> Unit,
@@ -287,7 +288,7 @@ private fun Value(text: String, empty: Boolean, modifier: Modifier = Modifier) {
  * A glass row with the focus ring but, unlike tvFocusable, no growing: a row this wide would grow
  * over the pill beside it.
  */
-private fun Modifier.fieldFocusable(onClick: () -> Unit): Modifier = composed {
+internal fun Modifier.fieldFocusable(onClick: () -> Unit): Modifier = composed {
     var focused by remember { mutableStateOf(false) }
     this
         .onFocusChanged { focused = it.isFocused }

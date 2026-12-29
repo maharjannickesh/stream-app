@@ -65,7 +65,7 @@ internal fun parseForm(body: String): Map<String, String> =
 /** A blank field keeps what is saved, since the secret ones are always served blank. */
 internal fun applyForm(current: AppConfig, fields: Map<String, String>): AppConfig {
     fun field(name: String, old: String) = fields[name]?.takeIf { it.isNotBlank() } ?: old
-    return AppConfig(
+    return current.copy(
         xtreamHost = field("host", current.xtreamHost),
         xtreamUser = field("user", current.xtreamUser),
         xtreamPass = field("pass", current.xtreamPass),

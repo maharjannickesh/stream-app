@@ -3,6 +3,7 @@ package com.nickesh.streamapp.ui.settings
 import com.nickesh.streamapp.config.AppConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -60,6 +61,40 @@ class SettingsLogicTest {
         assertFalse(shouldClearLiveSaves(config, config.copy(xtreamPass = "other")))
         assertFalse(shouldClearLiveSaves(config, config.copy(xtreamUser = "other")))
         assertTrue(shouldClearLiveSaves(config, config.copy(xtreamHost = "http://other.example")))
+    }
+
+    @Test
+    fun `toggling a region adds it at the end or removes it`() {
+        assertEquals(listOf("US", "UK", "CA"), liveRegionsAfterToggle(listOf("US", "UK"), "CA"))
+        assertEquals(listOf("US", "NEPAL"), liveRegionsAfterToggle(listOf("US", "UK", "NEPAL"), "UK"))
+    }
+
+    @Test
+    fun `the last region can be turned off`() {
+        assertEquals(emptyList<String>(), liveRegionsAfterToggle(listOf("US"), "US"))
+    }
+
+    @Test
+    fun `the signature is of the regions in effect`() {
+        val defaults = config.copy(liveRegions = listOf("US", "UK", "NEPAL"))
+        assertEquals(regionsSignature(config), regionsSignature(defaults))
+        assertNotEquals(regionsSignature(config), regionsSignature(config.copy(liveRegions = listOf("US"))))
+        assertEquals("UK,US", regionsSignature(config.copy(liveRegions = listOf("UK", "US"))))
+    }
+
+    @Test
+    fun `changing the regions needs no rebuild and clears nothing`() {
+        val changed = config.copy(liveRegions = listOf("CA"))
+        assertFalse(needsRebuild(config, changed))
+        assertFalse(accountChanged(config, changed))
+        assertFalse(shouldClearLiveSaves(config, changed))
+    }
+
+    @Test
+    fun `saving the form keeps the regions chosen since it was filled in`() {
+        val draft = config.copy(wyzieKey = " w ")
+        val saved = config.copy(liveRegions = listOf("CA"))
+        assertEquals(config.copy(wyzieKey = "w", liveRegions = listOf("CA")), draftToSave(draft, saved))
     }
 
     @Test

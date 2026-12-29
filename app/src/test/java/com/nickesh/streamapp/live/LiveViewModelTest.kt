@@ -287,6 +287,18 @@ class LiveViewModelTest {
     }
 
     @Test
+    fun refreshShowsWhatAnotherViewModelStored() = runTest(dispatcher) {
+        val vm = shelved()
+        runCurrent()
+        favorited += saved(guided)
+        watched += saved(other)
+        vm.refreshShelves()
+        runCurrent()
+        assertEquals(listOf(saved(guided)), vm.favorites.value)
+        assertEquals(listOf(saved(other)), vm.recents.value)
+    }
+
+    @Test
     fun aLogoOnTheProviderIsNotSaved() = runTest(dispatcher) {
         val leaking = guided.copy(logoUrl = "http://provider.example/logo.png")
         val safe = other.copy(logoUrl = "http://img.example/logo.png")

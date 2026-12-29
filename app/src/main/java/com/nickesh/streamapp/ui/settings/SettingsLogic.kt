@@ -1,6 +1,7 @@
 package com.nickesh.streamapp.ui.settings
 
 import com.nickesh.streamapp.config.AppConfig
+import com.nickesh.streamapp.data.DEFAULT_LIVE_REGIONS
 import java.util.Locale
 
 internal val Languages = listOf("en", "es", "fr", "de", "it", "pt", "nl", "ar", "hi", "ne", "ja", "ko", "zh")
@@ -43,6 +44,21 @@ internal fun serverChanged(old: AppConfig, new: AppConfig): Boolean {
  * another user or password on it keeps them.
  */
 internal fun shouldClearLiveSaves(old: AppConfig, new: AppConfig): Boolean = serverChanged(old, new)
+
+/**
+ * [current] with [code] turned on (added at the end) or off. An empty result is allowed: nothing
+ * chosen means [DEFAULT_LIVE_REGIONS].
+ */
+internal fun liveRegionsAfterToggle(current: List<String>, code: String): List<String> =
+    if (code in current) current - code else current + code
+
+/** Tells one set of regions in effect from another, to key what was loaded for them. */
+internal fun regionsSignature(config: AppConfig): String =
+    config.liveRegions.ifEmpty { DEFAULT_LIVE_REGIONS }.joinToString(",")
+
+/** What the form saves: its [draft], and the regions of [saved], which are not edited in it. */
+internal fun draftToSave(draft: AppConfig, saved: AppConfig): AppConfig =
+    draft.normalized().copy(liveRegions = saved.liveRegions)
 
 /** A secret as dots; a long key keeps its ends so it can be told from another. */
 internal fun mask(value: String, showEnds: Boolean): String = when {

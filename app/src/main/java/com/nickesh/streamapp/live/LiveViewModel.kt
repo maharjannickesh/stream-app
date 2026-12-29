@@ -108,6 +108,9 @@ class LiveViewModel(
         updateShelves { recordRecent(saved) }
     }
 
+    /** Reads the stores again: a view model for other regions may have written them since. */
+    fun refreshShelves() = updateShelves {}
+
     fun retry() {
         if (_state.value == LiveLoad.Loading) return
         _state.value = LiveLoad.Loading

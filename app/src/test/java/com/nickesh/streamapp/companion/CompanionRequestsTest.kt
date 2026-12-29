@@ -73,6 +73,12 @@ class CompanionRequestsTest {
     }
 
     @Test
+    fun `a phone save keeps the chosen live regions`() {
+        val chosen = saved.copy(liveRegions = listOf("CA"))
+        assertEquals(chosen, applyForm(chosen, emptyMap()))
+    }
+
+    @Test
     fun `only the exact token is accepted`() {
         assertTrue(tokenMatches("abc123", "abc123"))
         listOf(null, "", "abc12", "abc1234", "ABC123").forEach { assertFalse(tokenMatches("abc123", it)) }

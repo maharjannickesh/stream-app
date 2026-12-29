@@ -1,8 +1,10 @@
 package com.nickesh.streamapp.ui.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -18,14 +20,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nickesh.streamapp.companion.CompanionCard
+import com.nickesh.streamapp.config.AppConfig
 import com.nickesh.streamapp.config.Config
+import com.nickesh.streamapp.data.DEFAULT_LIVE_REGIONS
+import com.nickesh.streamapp.data.LiveNaming
+import com.nickesh.streamapp.data.Region
 import com.nickesh.streamapp.home.MenuItem
 import com.nickesh.streamapp.home.NavHeight
 import com.nickesh.streamapp.home.TopMenu
+import com.nickesh.streamapp.live.LiveLoadViewModel
+import com.nickesh.streamapp.live.Loaded
+import com.nickesh.streamapp.ui.PillButton
 import com.nickesh.streamapp.ui.theme.Tokens
 import okhttp3.OkHttpClient
 
@@ -33,7 +43,11 @@ import okhttp3.OkHttpClient
 internal val FormWidth = 1254.dp
 
 @Composable
-fun SettingsScreen(http: OkHttpClient, onSelect: (MenuItem) -> Unit) {
+fun SettingsScreen(
+    http: OkHttpClient,
+    regions: LiveLoadViewModel<List<Region>>,
+    onSelect: (MenuItem) -> Unit,
+) {
     val config by Config.flow.collectAsStateWithLifecycle()
     val menuFocus = remember { FocusRequester() }
     val firstField = remember { FocusRequester() }
@@ -63,6 +77,7 @@ fun SettingsScreen(http: OkHttpClient, onSelect: (MenuItem) -> Unit) {
                 modifier = Modifier.width(FormWidth),
                 onUp = { menuFocus.requestFocus() },
             )
+            LiveRegions(config, regions, Modifier.width(FormWidth))
         }
         CompanionCard(
             "Edit on your phone",
@@ -76,5 +91,76 @@ fun SettingsScreen(http: OkHttpClient, onSelect: (MenuItem) -> Unit) {
             onFocused = {},
             onDown = { firstField.requestFocus() },
         )
+    }
+}
+
+/** The provider's regions, each turned on or off with OK. A change is saved at once. */
+@Composable
+private fun LiveRegions(
+    config: AppConfig,
+    vm: LiveLoadViewModel<List<Region>>,
+    modifier: Modifier,
+) {
+    val state by vm.state.collectAsStateWithLifecycle()
+    val chosen = config.liveRegions.ifEmpty { DEFAULT_LIVE_REGIONS }
+    Column(modifier.padding(top = 13.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+        Section("Live TV regions")
+        Text(
+            "Saved as you choose. With none on, the defaults are shown.",
+            color = Tokens.TextSecondary,
+            fontSize = 18.sp,
+        )
+        when (val current = state) {
+            Loaded.Loading -> Text("Loading regions…", color = Tokens.TextSecondary, fontSize = 22.sp)
+            Loaded.Failed -> {
+                Text("Couldn't load regions.", color = Tokens.Text, fontSize = 22.sp)
+                PillButton("Retry", onClick = vm::retry)
+            }
+            is Loaded.Ready -> current.value.forEach { region ->
+                RegionRow(region, on = region.code in chosen) {
+                    // Read at the press, so nothing saved since this was drawn is undone.
+                    val latest = Config.current()
+                    val selected = latest.liveRegions.ifEmpty { DEFAULT_LIVE_REGIONS }
+                    Config.update(
+                        latest.copy(liveRegions = liveRegionsAfterToggle(selected, region.code)),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RegionRow(region: Region, on: Boolean, onClick: () -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        FieldFrame(
+            "${LiveNaming.flag(region.code)}  ${region.code}",
+            Modifier.weight(1f).fieldFocusable(onClick),
+        ) {
+            Text(
+                region.name,
+                Modifier.weight(1f),
+                color = Tokens.Text,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                region.channelCount?.let { if (it == 1) "1 channel" else "$it channels" }
+                    ?: region.categoryCount.let { if (it == 1) "1 category" else "$it categories" },
+                Modifier.padding(end = 32.dp),
+                color = Tokens.TextSecondary,
+                fontSize = 18.sp,
+            )
+            Text(
+                if (on) "✓ On" else "Off",
+                Modifier.width(70.dp),
+                color = if (on) Tokens.Success else Tokens.TextSecondary,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        Box(Modifier.width(AsideWidth))
     }
 }
