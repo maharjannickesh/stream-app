@@ -14,6 +14,10 @@ object Tokens {
     val Focus = Color(0xFFFFFFFF)
     val Success = Color(0xFF8FD89F)
 
+    // Gradient ends, for the Live TV hero floor and the loading indicator only.
+    val Teal = Color(0xFF39D6B0)
+    val Blue = Color(0xFF4F8BF0)
+
     // Faux glass: translucent fills only, never blur (weak TV GPU).
     val GlassFill = Color(0xFF141A24).copy(alpha = 0.55f)
     val GlassFillStrong = Color(0xFF141A24).copy(alpha = 0.72f)
