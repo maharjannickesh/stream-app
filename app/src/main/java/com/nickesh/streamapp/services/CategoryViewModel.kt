@@ -154,7 +154,6 @@ class CategoryViewModel(
             val cached = withContext(io) { cache.read(kind) }
             if (cached != null) {
                 show(cached)
-                // Only now: a refresh holds the catalog while it fetches.
                 startRefresh()
             } else {
                 loadProgressively()

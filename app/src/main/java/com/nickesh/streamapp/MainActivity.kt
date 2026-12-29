@@ -126,11 +126,7 @@ class MainActivity : ComponentActivity() {
     // Per activity, so a rebuild for another account drops the matcher it has cached.
     private val services by lazy {
         val cat = catalog
-        ServicesRepository(
-            titleSource,
-            entriesProvider = { cat.entries() },
-            refreshEntries = { cat.refresh() },
-        )
+        ServicesRepository(titleSource, entriesProvider = { cat.entries() })
     }
     private val browseCache by lazy { BrowseCache(applicationContext.cacheDir) }
     private val liveCatalog by lazy { LiveCatalog(xtream, applicationContext.cacheDir) }

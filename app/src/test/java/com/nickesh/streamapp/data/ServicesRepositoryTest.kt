@@ -397,47 +397,44 @@ class ServicesRepositoryTest {
     }
 
     @Test
-    fun `refresh rebuilds the section and the matcher from a fresh catalog`() = runTest {
+    fun `refresh reuses the indexed catalog and fetches the listings again`() = runTest {
         var reads = 0
-        var trendings = 0
+        var listed = listOf(1)
         val source = FakeSource(
-            onTrending = {
-                trendings++
-                listOf(title(1), title(2))
-            },
-            onDiscover = { _, page -> page(listOf(1, 2), page) },
+            onTrending = { listed.map { title(it) } },
+            onDiscover = { _, page -> page(listed, page) },
         )
         val repo = ServicesRepository(
             source,
-            { reads++; listOf(entry(1)) },
+            { reads++; listOf(entry(1), entry(2)) },
             { listOf(10 to "Ten") },
-            refreshEntries = { listOf(entry(2)) },
         )
         repo.categoryHome(Kind.MOVIE)
 
+        repo.refresh(Kind.MOVIE)
+        listed = listOf(2)
+        repo.refresh(Kind.MOVIE)
         val refreshed = repo.refresh(Kind.MOVIE)
-        val (later, _) = repo.genrePage(Kind.MOVIE, 10, 1)
 
+        assertEquals(1, reads)
         assertEquals(listOf(2), refreshed.hero.ids())
         assertEquals(listOf(2), refreshed.rails.single().titles.ids())
-        assertEquals(listOf(2), later.ids())
-        assertEquals(2, trendings)
-        assertEquals(1, reads)
     }
 
     @Test
-    fun `a failed refresh gives an empty section and keeps the old matcher`() = runTest {
+    fun `a refresh without a catalog is empty and the next one reads it again`() = runTest {
+        var reads = 0
         val source = FakeSource(onDiscover = { _, page -> page(listOf(MATCHING), page) })
         val repo = ServicesRepository(
             source,
-            { listOf(entry(MATCHING)) },
+            { if (++reads == 1) throw IOException("no") else listOf(entry(MATCHING)) },
             { listOf(10 to "Ten") },
-            refreshEntries = { throw IOException("no") },
         )
-        repo.categoryHome(Kind.MOVIE)
 
         assertEquals(CategoryHome(emptyList(), emptyList()), repo.refresh(Kind.MOVIE))
-        assertEquals(listOf(MATCHING), repo.genrePage(Kind.MOVIE, 10, 1).first.ids())
+        val second = repo.refresh(Kind.MOVIE)
+
+        assertEquals(listOf(MATCHING), second.rails.single().titles.ids())
     }
 
     @Test

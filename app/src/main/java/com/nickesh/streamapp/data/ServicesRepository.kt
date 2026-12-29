@@ -71,8 +71,6 @@ class ServicesRepository(
     private val source: TitleSource,
     private val entriesProvider: suspend () -> List<ProviderEntry>,
     private val railsFor: (Kind) -> List<Pair<Int, String>> = ::defaultRails,
-    /** The catalog again, past any cache. */
-    private val refreshEntries: suspend () -> List<ProviderEntry> = entriesProvider,
 ) {
     private val matcherLock = Mutex()
     private var cachedMatcher: CatalogMatcher? = null
@@ -116,13 +114,11 @@ class ServicesRepository(
     }
 
     /**
-     * [categoryHome] from a freshly fetched catalog. If the catalog cannot be fetched the section is
-     * empty and the one already indexed stays in use.
+     * [categoryHome] with the TMDB listings fetched again and matched against the catalog already
+     * indexed: indexing it anew takes minutes of CPU on a TV. Empty if there is no catalog to use.
      */
     suspend fun refresh(kind: Kind): CategoryHome {
-        val fresh = attempt { index(refreshEntries()) }
-            ?: return CategoryHome(emptyList(), emptyList())
-        matcherLock.withLock { cachedMatcher = fresh }
+        attempt { matcher() } ?: return CategoryHome(emptyList(), emptyList())
         return categoryHome(kind)
     }
 
