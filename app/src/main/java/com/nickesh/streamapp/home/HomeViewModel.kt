@@ -67,6 +67,9 @@ class HomeViewModel(
 
     private val fetching = mutableSetOf<TitleKey>()
 
+    /** For the loader, which shows before there is any [state] to carry it. */
+    val motionReduced: Boolean get() = reduceMotion()
+
     init {
         refreshResumeItems()
         fetchHome()

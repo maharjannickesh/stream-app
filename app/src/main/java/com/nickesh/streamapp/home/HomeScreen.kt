@@ -9,14 +9,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -47,8 +44,8 @@ import com.nickesh.streamapp.data.HomeContent
 import com.nickesh.streamapp.data.HomeLoad
 import com.nickesh.streamapp.data.PlayableTitle
 import com.nickesh.streamapp.data.ResumeItem
+import com.nickesh.streamapp.ui.LoadingIndicator
 import com.nickesh.streamapp.ui.PillButton
-import com.nickesh.streamapp.ui.SkeletonBlock
 import com.nickesh.streamapp.ui.onDpad
 import com.nickesh.streamapp.ui.theme.Tokens
 import kotlin.math.roundToInt
@@ -85,7 +82,7 @@ fun HomeScreen(
     var navUsed by remember { mutableStateOf(false) }
     val userOnNav = { navUsed && navFocused }
 
-    // The skeleton has nothing to focus, so the nav takes it.
+    // The loader has nothing to focus, so the nav takes it.
     if (load == HomeLoad.Loading) {
         LaunchedEffect(Unit) {
             withFrameNanos {}
@@ -95,7 +92,8 @@ fun HomeScreen(
 
     Box(Modifier.fillMaxSize().background(Tokens.Background)) {
         when (val current = load) {
-            HomeLoad.Loading -> Skeleton()
+            HomeLoad.Loading ->
+                LoadingIndicator(Modifier.fillMaxSize(), reduceMotion = vm.motionReduced)
             is HomeLoad.Failed -> Failure(
                 current.message,
                 retryFocus,
@@ -290,29 +288,6 @@ private fun Home(
                 IntOffset(0, lerp(RowTop + below, RowTopOpen, open.value).roundToPx())
             },
         )
-    }
-}
-
-@Composable
-private fun Skeleton() {
-    Column(
-        // The bottom padding puts the skeleton posters where the real ones land.
-        Modifier.fillMaxSize().padding(start = Tokens.SafeH, end = Tokens.SafeH, bottom = 67.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.Bottom),
-    ) {
-        SkeletonBlock(Modifier.size(520.dp, 80.dp))
-        SkeletonBlock(Modifier.size(320.dp, 32.dp))
-        SkeletonBlock(Modifier.size(760.dp, 72.dp))
-        SkeletonBlock(Modifier.size(360.dp, 64.dp))
-        Text(
-            "Loading your library… the first time can take a minute.",
-            modifier = Modifier.padding(bottom = 6.dp),
-            color = Tokens.TextSecondary,
-            fontSize = 24.sp,
-        )
-        Row(Modifier.width(1728.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-            repeat(9) { SkeletonBlock(Modifier.size(Tokens.CardW, Tokens.CardH)) }
-        }
     }
 }
 

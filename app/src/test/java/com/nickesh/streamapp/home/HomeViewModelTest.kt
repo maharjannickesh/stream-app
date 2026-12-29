@@ -64,7 +64,10 @@ class HomeViewModelTest {
     private fun content(slides: List<Int>, popular: List<Int>) =
         HomeContent(slides.map(::title), popular.map(::title))
 
-    private fun viewModel(cache: HomeCache) = HomeViewModel(
+    private fun viewModel(
+        cache: HomeCache,
+        reduceMotion: () -> Boolean = { false },
+    ) = HomeViewModel(
         loadHome = { loaded.await() },
         loadDetails = { id, _ ->
             detailsAsked += id
@@ -72,7 +75,7 @@ class HomeViewModelTest {
         },
         cache = cache,
         resumeStore = ResumeStore(folder.root),
-        reduceMotion = { false },
+        reduceMotion = reduceMotion,
         now = { clock },
         io = dispatcher,
     )
@@ -112,6 +115,14 @@ class HomeViewModelTest {
         assertEquals(2, vm.state.value.slideCount)
         assertEquals(4, vm.state.value.popularCount)
         assertEquals(listOf(1, 2), detailsAsked)
+    }
+
+    @Test
+    fun motionReduced_isKnownWhileStillLoading() = runTest(dispatcher) {
+        val vm = viewModel(cache(), reduceMotion = { true })
+        runCurrent()
+        assertEquals(HomeLoad.Loading, vm.load.value)
+        assertEquals(true, vm.motionReduced)
     }
 
     @Test
