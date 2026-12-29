@@ -3,6 +3,8 @@ package com.nickesh.streamapp.data
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.logging.Logger
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -17,6 +19,8 @@ import kotlinx.serialization.json.encodeToStream
 private const val MAX_AGE_MS = 24 * 60 * 60 * 1000L
 private const val CATEGORIES_FILE = "live_categories.json"
 private const val CHANNELS_PREFIX = "live_ch_"
+// When the channels were last invalidated. Under the prefix, so that a clear removes it too.
+private const val INVALIDATED_FILE = "live_ch_invalidated"
 
 /**
  * The live categories and, one category at a time, their channels, each cached on disk for a day.
@@ -34,12 +38,32 @@ class LiveCatalog(
     // A catalog made before a clear belongs to the old account and must not write again.
     private val generation = synchronized(diskLock) { clears }
 
+    /** How often invalidated channels were given because fetching them failed. */
+    @Volatile
+    var fallbacks = 0
+        private set
+
     suspend fun categories(): List<LiveCategory> =
         cached(CATEGORIES_FILE, LiveCategory.serializer()) { client.liveCategories() }
 
     /** As the provider lists them: separator rows included and region blank. */
     suspend fun channels(categoryId: String): List<Channel> =
-        cached(channelsFile(categoryId), Channel.serializer()) { fetchChannels(categoryId) }
+        cached(channelsFile(categoryId), Channel.serializer(), ::invalidatedAt) {
+            fetchChannels(categoryId)
+        }
+
+    /**
+     * Makes [channels] ask the provider again for every category, the next time each is read. What
+     * is cached is kept, and given if that fails.
+     */
+    suspend fun invalidateChannels() = withContext(Dispatchers.IO) {
+        synchronized(diskLock) {
+            if (generation == clears) {
+                File(cacheDir, INVALIDATED_FILE).writeText(now().toString())
+                invalidations++
+            }
+        }
+    }
 
     /** [categories], fetched whatever the cache's age. A failure is thrown and changes nothing. */
     suspend fun refreshCategories(): List<LiveCategory> =
@@ -69,10 +93,32 @@ class LiveCatalog(
     private suspend fun <T> cached(
         name: String,
         item: KSerializer<T>,
+        invalidatedAt: () -> Long = { Long.MIN_VALUE },
         fetch: suspend () -> List<T>,
     ): List<T> = locked(name, item) { file, serializer ->
-        read(file, serializer) ?: fetch().also { write(file, serializer, it) }
+        val cached = read(file, serializer)
+        if (cached != null && cached.fetchedAt > invalidatedAt()) return@locked cached.items
+        try {
+            fetch().also { write(file, serializer, it) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Only an invalidated list is left to fall back on; an expired one is not read.
+            if (cached == null) throw e
+            // The class only: provider messages and URLs can carry the password.
+            Logger.getLogger(LiveCatalog::class.java.name)
+                .warning("Live fetch failed: ${e::class.simpleName}")
+            fallbacks++
+            cached.items
+        }
     }
+
+    private fun invalidatedAt(): Long =
+        try {
+            File(cacheDir, INVALIDATED_FILE).readText().toLongOrNull() ?: Long.MIN_VALUE
+        } catch (_: IOException) {
+            Long.MIN_VALUE
+        }
 
     /** An empty answer does not replace a cached list: what is cached is given instead. */
     private suspend fun <T> refreshed(
@@ -82,7 +128,7 @@ class LiveCatalog(
     ): List<T> = locked(name, item) { file, serializer ->
         val fresh = fetch()
         if (fresh.isEmpty()) {
-            read(file, serializer) ?: fresh
+            read(file, serializer)?.items ?: fresh
         } else {
             fresh.also { write(file, serializer, it) }
         }
@@ -97,7 +143,7 @@ class LiveCatalog(
     }
 
     /** Null when there is no cache, it cannot be read, or it has expired. */
-    private fun <T> read(file: File, serializer: KSerializer<Cached<T>>): List<T>? {
+    private fun <T> read(file: File, serializer: KSerializer<Cached<T>>): Cached<T>? {
         val cached = try {
             file.inputStream().buffered().use { Json.decodeFromStream(serializer, it) }
         } catch (_: IOException) {
@@ -105,7 +151,7 @@ class LiveCatalog(
         } catch (_: IllegalArgumentException) { // includes SerializationException
             return null
         }
-        return cached.items.takeIf { now() - cached.fetchedAt in 0..MAX_AGE_MS }
+        return cached.takeIf { now() - it.fetchedAt in 0..MAX_AGE_MS }
     }
 
     /** Failing to cache is not failing to load, so a write error is dropped. */
@@ -132,6 +178,11 @@ class LiveCatalog(
         // Shared by every instance: the one clearing is not the one still fetching.
         private val diskLock = Any()
         private var clears = 0
+
+        /** How often channels have been invalidated, for whoever holds some in memory. */
+        @Volatile
+        var invalidations = 0
+            private set
 
         /**
          * Deletes everything cached here, for when the account changes. Catalogs made before this

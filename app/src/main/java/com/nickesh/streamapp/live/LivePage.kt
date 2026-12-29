@@ -60,6 +60,12 @@ private val CardGap = 24.dp
 
 private const val CHANNEL_COLUMNS = 5
 
+/**
+ * The key of a view model that holds channels: after an invalidation it is another one, which loads
+ * again.
+ */
+internal fun freshKey(base: String, invalidations: Int): String = "$base@$invalidations"
+
 /** What the pages under the Live TV landing share: where focus goes on each of their states. */
 internal class PageFocus {
     val back = FocusRequester()

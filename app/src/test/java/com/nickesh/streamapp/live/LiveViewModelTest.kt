@@ -7,6 +7,7 @@ import com.nickesh.streamapp.data.NowPlaying
 import com.nickesh.streamapp.data.Region
 import com.nickesh.streamapp.data.SavedChannel
 import com.nickesh.streamapp.services.RefreshOutcome
+import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -356,13 +357,16 @@ class LiveViewModelTest {
     )
 
     private var refreshes = 0
+    private var invalidations = 0
 
     private fun refreshing(
         cached: Boolean = false,
         load: suspend () -> LiveHome = { home },
         refresh: suspend () -> LiveHome = { home },
+        invalidate: suspend () -> Unit = {},
     ) = LiveViewModel(
         load = load,
+        invalidate = { invalidations++; invalidate() },
         refreshHome = { refreshes++; refresh() },
         isCached = { cached },
         io = dispatcher,
@@ -393,6 +397,8 @@ class LiveViewModelTest {
         runCurrent()
         assertEquals(homeOf(channel, added), ready(vm))
         assertTrue(seen.isEmpty())
+        // Only a refresh that was asked for makes the other pages fetch again.
+        assertEquals(0, invalidations)
     }
 
     @Test
@@ -422,14 +428,16 @@ class LiveViewModelTest {
     }
 
     @Test
-    fun aRefreshWithTheSameChannelsIsNoChanges() = runTest(dispatcher) {
+    // The landing is only a sample, so its sameness says nothing of the pages under it.
+    fun aRefreshWithTheSameChannelsIsStillUpdated() = runTest(dispatcher) {
         val renamed = homeOf(channel.copy(name = "Sky Sports HD"))
         val vm = refreshing(refresh = { renamed })
         val seen = outcomes(vm)
         runCurrent()
         vm.refresh()
         runCurrent()
-        assertEquals(listOf(RefreshOutcome.NO_CHANGES), seen)
+        assertEquals(listOf(RefreshOutcome.UPDATED), seen)
+        assertEquals(1, invalidations)
         // The new name still shows.
         assertEquals(renamed, ready(vm))
     }
@@ -462,6 +470,7 @@ class LiveViewModelTest {
             assertEquals(LiveLoad.Ready(whole), vm.state.value)
         }
         assertEquals(List(3) { RefreshOutcome.FAILED }, seen)
+        assertEquals(0, invalidations)
     }
 
     @Test
@@ -487,7 +496,8 @@ class LiveViewModelTest {
         gate.complete(home)
         runCurrent()
         assertEquals(1, refreshes)
-        assertEquals(listOf(RefreshOutcome.NO_CHANGES), seen)
+        assertEquals(1, invalidations)
+        assertEquals(listOf(RefreshOutcome.UPDATED), seen)
         assertFalse(vm.refreshing.value)
     }
 
@@ -510,5 +520,34 @@ class LiveViewModelTest {
         advanceUntilIdle()
         assertEquals(LiveLoad.Ready(home), vm.state.value)
         assertTrue(seen.isEmpty())
+    }
+
+    @Test
+    fun theLandingStaysUpWhileTheOtherPagesAreInvalidated() = runTest(dispatcher) {
+        val gate = CompletableDeferred<Unit>()
+        val vm = refreshing(invalidate = { gate.await() })
+        val seen = outcomes(vm)
+        runCurrent()
+        vm.refresh()
+        runCurrent()
+        assertEquals(LiveLoad.Ready(home), vm.state.value)
+        assertTrue(vm.refreshing.value)
+        assertTrue(seen.isEmpty())
+
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(listOf(RefreshOutcome.UPDATED), seen)
+        assertFalse(vm.refreshing.value)
+    }
+
+    @Test
+    fun aRefreshThatCannotInvalidateIsFailed() = runTest(dispatcher) {
+        val vm = refreshing(invalidate = { throw IOException("disk") })
+        val seen = outcomes(vm)
+        runCurrent()
+        vm.refresh()
+        runCurrent()
+        assertEquals(listOf(RefreshOutcome.FAILED), seen)
+        assertFalse(vm.refreshing.value)
     }
 }

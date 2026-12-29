@@ -52,6 +52,8 @@ class LiveRepository(
 ) {
     private val searchLock = Mutex()
     private val searchIndexes = mutableMapOf<Any, List<Channel>>()
+    // The count of invalidations when the indexes were last emptied.
+    private var indexedAt = LiveCatalog.invalidations
 
     suspend fun regions(): List<Region> = regionsOf(categories())
 
@@ -91,6 +93,9 @@ class LiveRepository(
         if (failed.get() > 0 && fetched.get() == 0) throw IOException("Live channels failed to load")
         return sections to regionsOf(categories)
     }
+
+    /** Makes every page and search under the landing ask for its channels again when next read. */
+    suspend fun invalidateChannels() = catalog.invalidateChannels()
 
     /** Whether the landing can be had without asking the provider for its categories. */
     suspend fun hasCache(): Boolean = catalog.hasCache()
@@ -193,10 +198,16 @@ class LiveRepository(
     }
 
     /**
-     * Every channel in [scope], to search by name. Kept in memory once built in full. All countries
-     * are asked for in one request and not written to disk.
+     * Every channel in [scope], to search by name. Kept in memory once built in full, until the
+     * channels are invalidated. All countries are asked for in one request and not written to disk.
      */
     suspend fun searchIndex(scope: Scope): List<Channel> = searchLock.withLock {
+        // An index from before an invalidation may be missing channels.
+        val invalidations = LiveCatalog.invalidations
+        if (invalidations != indexedAt) {
+            searchIndexes.clear()
+            indexedAt = invalidations
+        }
         val chosen = selected()
         val key: Any = if (scope == Scope.ALL) Scope.ALL else chosen.toSet()
         searchIndexes[key]?.let { return@withLock it }
@@ -208,10 +219,15 @@ class LiveRepository(
                 .also { searchIndexes[key] = it }
         } else {
             val wanted = categories.inRegions(chosen)
+            val fallbacks = catalog.fallbacks
             val loaded = load(wanted, regionIds)
             loaded.flatMap { it.second }.distinctBy { it.streamId }
-                // A partial index is used but not kept, so the next search tries again.
-                .also { if (loaded.size == wanted.size) searchIndexes[key] = it }
+                // A partial or old index is used but not kept, so the next search tries again.
+                .also {
+                    if (loaded.size == wanted.size && catalog.fallbacks == fallbacks) {
+                        searchIndexes[key] = it
+                    }
+                }
         }
     }
 

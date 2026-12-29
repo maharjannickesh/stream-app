@@ -37,12 +37,13 @@ import kotlinx.coroutines.launch
 @Composable
 fun LiveCountryScreen(
     region: String,
+    invalidations: Int,
     load: suspend () -> List<Pair<String, List<Channel>>>,
     onPlay: (Channel) -> Unit,
     onBack: () -> Unit,
 ) {
     val vm: LiveLoadViewModel<List<Pair<String, List<Channel>>>> =
-        viewModel(key = "live-load-country-$region") { LiveLoadViewModel(load) }
+        viewModel(key = freshKey("live-load-country-$region", invalidations)) { LiveLoadViewModel(load) }
     val state by vm.state.collectAsStateWithLifecycle()
     val focus = remember { PageFocus() }
     val name = RegionNames.of(region)

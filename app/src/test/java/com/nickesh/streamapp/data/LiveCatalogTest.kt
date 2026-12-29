@@ -243,4 +243,62 @@ class LiveCatalogTest {
         now += DAY_MS + 1
         assertFalse(catalog().hasCache())
     }
+
+    @Test
+    fun `invalidated channels are fetched again while the categories are not`() = runTest {
+        enqueue(categories)
+        enqueue("[${stream(1)}]")
+        enqueue("[${stream(2)}]")
+        catalog().categories()
+        catalog().channels("12")
+        val before = LiveCatalog.invalidations
+
+        catalog().invalidateChannels()
+        now += 1
+
+        assertEquals(before + 1, LiveCatalog.invalidations)
+        catalog().categories()
+        assertEquals(listOf(channel(2)), catalog().channels("12"))
+        // Once fetched again it is fresh again.
+        assertEquals(listOf(channel(2)), catalog().channels("12"))
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test
+    fun `invalidated channels are still given if fetching them fails`() = runTest {
+        enqueue("[${stream(1)}]")
+        server.enqueue(MockResponse().setResponseCode(500))
+        enqueue("[${stream(2)}]")
+        catalog().channels("12")
+        catalog().invalidateChannels()
+        now += 1
+        val reader = catalog()
+
+        assertEquals(listOf(channel(1)), reader.channels("12"))
+        assertEquals(1, reader.fallbacks)
+        // The next read tries the provider again.
+        assertEquals(listOf(channel(2)), reader.channels("12"))
+    }
+
+    @Test
+    fun `expired channels are not given if fetching them fails`() = runTest {
+        enqueue("[${stream(1)}]")
+        server.enqueue(MockResponse().setResponseCode(500))
+        catalog().channels("12")
+        catalog().invalidateChannels()
+        now += DAY_MS + 1
+
+        assertThrows(IOException::class.java) { runBlocking { catalog().channels("12") } }
+    }
+
+    @Test
+    fun `clear removes the invalidation mark, and an old catalog cannot set one`() = runTest {
+        val old = catalog()
+        old.invalidateChannels()
+
+        LiveCatalog.clear(folder.root)
+        old.invalidateChannels()
+
+        assertEquals(emptyList<String>(), folder.root.list()!!.toList())
+    }
 }

@@ -61,6 +61,8 @@ class LiveViewModel(
     private val refreshHome: suspend () -> LiveHome = load,
     /** Whether [load] can answer from the cache. */
     private val isCached: suspend () -> Boolean = { false },
+    /** Makes the pages under the landing fetch their channels again. */
+    private val invalidate: suspend () -> Unit = {},
 ) : ViewModel() {
     private val _state = MutableStateFlow<LiveLoad>(LiveLoad.Loading)
     val state: StateFlow<LiveLoad> = _state.asStateFlow()
@@ -141,7 +143,10 @@ class LiveViewModel(
     /** Reads the stores again: a view model for other regions may have written them since. */
     fun refreshShelves() = updateShelves {}
 
-    /** Fetches the landing afresh, leaving what is on screen up meanwhile. */
+    /**
+     * Fetches the landing afresh, leaving what is on screen up meanwhile, and has the pages under it
+     * fetch again when next opened.
+     */
     fun refresh() {
         reportRefresh = true
         _refreshing.value = true
@@ -239,8 +244,11 @@ class LiveViewModel(
         refreshJob = viewModelScope.launch {
             // A first load still under way finishes first, so it cannot overwrite the fresher page.
             loadJob?.join()
-            val outcome = runRefresh()
+            val fetched = runRefresh()
             if (reportRefresh) {
+                // The landing is only a sample, so it cannot say that nothing under it changed.
+                val done = fetched && attempt("Invalidate") { invalidate() } != null
+                val outcome = if (done) RefreshOutcome.UPDATED else RefreshOutcome.FAILED
                 reportRefresh = false
                 _refreshing.value = false
                 _refreshResult.emit(outcome)
@@ -248,17 +256,15 @@ class LiveViewModel(
         }
     }
 
-    private suspend fun runRefresh(): RefreshOutcome {
-        val fresh = attempt("Refresh") { refreshHome() } ?: return RefreshOutcome.FAILED
+    /** Whether a whole landing was fetched and is now on screen. */
+    private suspend fun runRefresh(): Boolean {
+        val fresh = attempt("Refresh") { refreshHome() } ?: return false
         // Left the screen while a call that cannot be interrupted was finishing.
         currentCoroutineContext().ensureActive()
         val old = (_state.value as? LiveLoad.Ready)?.home
-        if (fresh.isEmpty() || (old != null && fresh.isMissingPartOf(old))) {
-            return RefreshOutcome.FAILED
-        }
-        val unchanged = old != null && old.channelIds() == fresh.channelIds()
+        if (fresh.isEmpty() || (old != null && fresh.isMissingPartOf(old))) return false
         _state.value = LiveLoad.Ready(fresh)
-        return if (unchanged) RefreshOutcome.NO_CHANGES else RefreshOutcome.UPDATED
+        return true
     }
 
     private fun LiveHome.isEmpty() = sections.isEmpty() && countries.isEmpty()
@@ -269,9 +275,6 @@ class LiveViewModel(
         return (countries.isEmpty() && old.countries.isNotEmpty()) ||
             old.sections.any { it.type !in types }
     }
-
-    private fun LiveHome.channelIds(): Set<Int> =
-        sections.flatMapTo(mutableSetOf()) { section -> section.channels.map { it.streamId } }
 
     /** Null if [block] failed. Cancellation is not a failure and passes through. */
     private inline fun <T> attempt(what: String, block: () -> T): T? =

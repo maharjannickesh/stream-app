@@ -94,9 +94,12 @@ class LiveRepositoryTest {
 
     private fun numbered(ids: IntRange) = ids.map { it to "CH $it" }.toTypedArray()
 
+    // Later than the real time of the write, so that what is written after a mark is newer than it.
+    private var clock = 1_000L
+
     private val repo by lazy {
         val client = XtreamClient(OkHttpClient(), server.url("/").toString(), "u", "p")
-        LiveRepository(LiveCatalog(client, folder.root), client, tmdb) { selected }
+        LiveRepository(LiveCatalog(client, folder.root) { clock }, client, tmdb) { selected }
     }
 
     private fun List<Channel>.ids() = map { it.streamId }
@@ -482,5 +485,67 @@ class LiveRepositoryTest {
         failing += "categories"
 
         assertThrows(IOException::class.java) { runBlocking { repo.refreshLanding() } }
+    }
+
+    /** Both surfaces under the landing, read once so that they are cached. */
+    private suspend fun primed() {
+        category("5", "UK| SPORTS", 300 to "UK SPORT")
+        repo.sectionPager("Sports", 10)(1)
+        repo.searchIndex(Scope.REGIONS)
+        streams["5"] = listOf(300 to "UK SPORT", 301 to "UK PPV")
+        requests.clear()
+    }
+
+    private suspend fun sportsPage() = repo.sectionPager("Sports", 10)(1).first.ids()
+
+    @Test
+    fun afterInvalidationSeeAllAndCountryPagesAskTheProviderAgain() = runTest {
+        primed()
+        assertEquals(listOf(300), sportsPage())
+
+        repo.invalidateChannels()
+        clock++
+
+        assertEquals(listOf(300, 301), sportsPage())
+        assertEquals(listOf(300, 301), repo.countryChannels("UK").flatMap { it.second }.ids())
+        assertEquals(listOf("5"), requests.toList())
+    }
+
+    @Test
+    fun afterInvalidationSearchIsBuiltAgain() = runTest {
+        primed()
+        assertEquals(listOf(300), repo.searchIndex(Scope.REGIONS).ids())
+
+        repo.invalidateChannels()
+        clock++
+
+        assertEquals(listOf(300, 301), repo.searchIndex(Scope.REGIONS).ids())
+    }
+
+    @Test
+    fun anInvalidationReachesAnotherRepositorysSearchToo() = runTest {
+        primed()
+        val client = XtreamClient(OkHttpClient(), server.url("/").toString(), "u", "p")
+        val other = LiveRepository(LiveCatalog(client, folder.root) { clock }, client, tmdb) { selected }
+
+        other.invalidateChannels()
+        clock++
+
+        assertEquals(listOf(300, 301), repo.searchIndex(Scope.REGIONS).ids())
+    }
+
+    @Test
+    fun offlineAfterInvalidationTheCachedChannelsAreStillThere() = runTest {
+        primed()
+        repo.invalidateChannels()
+        clock++
+        failing += "5"
+
+        assertEquals(listOf(300), sportsPage())
+        assertEquals(listOf(300), repo.searchIndex(Scope.REGIONS).ids())
+
+        // An index made of old channels is not kept.
+        failing.clear()
+        assertEquals(listOf(300, 301), repo.searchIndex(Scope.REGIONS).ids())
     }
 }

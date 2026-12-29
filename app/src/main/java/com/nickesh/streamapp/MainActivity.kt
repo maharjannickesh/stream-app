@@ -65,6 +65,7 @@ import com.nickesh.streamapp.live.LiveSectionScreen
 import com.nickesh.streamapp.live.LiveScreen
 import com.nickesh.streamapp.live.LiveSearchViewModel
 import com.nickesh.streamapp.live.LiveViewModel
+import com.nickesh.streamapp.live.freshKey
 import com.nickesh.streamapp.nav.Navigator
 import com.nickesh.streamapp.nav.Screen
 import com.nickesh.streamapp.nav.sectionOf
@@ -254,7 +255,7 @@ class MainActivity : ComponentActivity() {
                 )
                 Screen.Settings -> SettingsScreen(
                     http,
-                    regions = countriesViewModel(),
+                    regions = countriesViewModel(remember { LiveCatalog.invalidations }),
                     onSelect = navigator::selectSection,
                 )
                 Screen.Setup -> SetupScreen(http)
@@ -308,7 +309,7 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 Screen.LiveCountries -> CountriesPage(
-                    vm = countriesViewModel(),
+                    vm = countriesViewModel(remember { LiveCatalog.invalidations }),
                     onOpen = navigator::openCountry,
                     onBack = back,
                 )
@@ -318,6 +319,7 @@ class MainActivity : ComponentActivity() {
                     val region = top.region
                     LiveCountryScreen(
                         region = region,
+                        invalidations = remember { LiveCatalog.invalidations },
                         load = { repo.countryChannels(region) },
                         onPlay = recordingPlayer(playChannel),
                         onBack = back,
@@ -326,7 +328,10 @@ class MainActivity : ComponentActivity() {
                 is Screen.LiveSection -> key(stateKey(top)) {
                     LiveSectionScreen(
                         type = top.type,
-                        vm = liveSectionViewModel(top.type),
+                        vm = liveSectionViewModel(
+                            top.type,
+                            remember { LiveCatalog.invalidations },
+                        ),
                         onPlay = recordingPlayer(playChannel),
                         onBack = back,
                     )
@@ -409,6 +414,7 @@ class MainActivity : ComponentActivity() {
                     LiveHome(sections, countries)
                 },
                 isCached = repo::hasCache,
+                invalidate = repo::invalidateChannels,
                 reduceMotion = {
                     Settings.Global.getFloat(
                         resolver,
@@ -435,15 +441,15 @@ class MainActivity : ComponentActivity() {
         }
 
     @Composable
-    private fun countriesViewModel(): LiveLoadViewModel<List<Region>> =
-        viewModel(key = stateKey(Screen.LiveCountries)) {
+    private fun countriesViewModel(invalidations: Int): LiveLoadViewModel<List<Region>> =
+        viewModel(key = freshKey(stateKey(Screen.LiveCountries), invalidations)) {
             val repo = liveRepo
             LiveLoadViewModel(repo::regions)
         }
 
     @Composable
-    private fun liveSectionViewModel(type: String): LiveGridViewModel =
-        viewModel(key = regionKey(stateKey(Screen.LiveSection(type)))) {
+    private fun liveSectionViewModel(type: String, invalidations: Int): LiveGridViewModel =
+        viewModel(key = freshKey(regionKey(stateKey(Screen.LiveSection(type))), invalidations)) {
             LiveGridViewModel(page = liveRepo.sectionPager(type, LIVE_PAGE_SIZE))
         }
 
