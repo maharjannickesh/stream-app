@@ -34,7 +34,7 @@ class ProviderCatalog(
         withContext(Dispatchers.IO) { readCached()?.entries ?: fetch() }
     }
 
-    /** How long ago the cache was fetched, or null when there is no readable cache. */
+    /** How long ago the cache was fetched, or null when there is no cache file. */
     suspend fun ageMs(): Long? = withContext(Dispatchers.IO) {
         // From the sidecar: decoding the whole catalog for one number would cost too much memory.
         val fetchedAt = try {
@@ -42,7 +42,8 @@ class ProviderCatalog(
         } catch (_: IOException) {
             null
         }
-        fetchedAt?.takeIf { file.exists() }?.let { now() - it }
+        // A cache written before the sidecar existed is dated by the file itself.
+        if (file.exists()) now() - (fetchedAt ?: file.lastModified()) else null
     }
 
     /** Fetches whatever the cache's age. A failure is thrown and leaves the cache as it was. */

@@ -168,6 +168,20 @@ class ProviderCatalogTest {
     }
 
     @Test
+    fun ageMs_fallsBackToTheFileTime_forACacheWithoutASidecar() = runTest {
+        val sidecar = File(cacheDir, "provider_catalog.json.fetchedAt")
+        catalog().entries()
+        assertTrue(sidecar.delete())
+        assertTrue(file.setLastModified(10_000L))
+        clock = 15_000L
+
+        assertEquals(5_000L, catalog().ageMs())
+
+        assertTrue(file.delete())
+        assertNull(catalog().ageMs())
+    }
+
+    @Test
     fun entries_returnsCache_whileRefreshIsMidFetch() = runTest {
         val catalog = catalog()
         catalog.entries()
