@@ -89,14 +89,17 @@ class MainActivity : ComponentActivity() {
     private val catalog by lazy { ProviderCatalog(xtream, applicationContext.cacheDir) }
     // Per activity, so a rebuild for another account drops the matcher it has cached.
     private val services by lazy {
+        // Locals, so the retained view models hold the clients and not the activity.
+        val client = tmdb
+        val cat = catalog
         val source = object : TitleSource {
-            override suspend fun trending(kind: Kind) = tmdb.trending(kind)
+            override suspend fun trending(kind: Kind) = client.trending(kind)
             override suspend fun discover(kind: Kind, genreId: Int, page: Int) =
-                tmdb.discover(kind, genreId, page)
+                client.discover(kind, genreId, page)
             override suspend fun search(kind: Kind, query: String, page: Int) =
-                tmdb.search(kind, query, page)
+                client.search(kind, query, page)
         }
-        ServicesRepository(source, entriesProvider = { catalog.entries() })
+        ServicesRepository(source, entriesProvider = { cat.entries() })
     }
     private val home: HomeViewModel by viewModels {
         viewModelFactory {
