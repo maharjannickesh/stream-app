@@ -294,7 +294,7 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    /** Confirms a phrase taken by either search, in the same pill as a refresh's result. */
+    /** Confirms each change of the gate, in the same pill as a refresh's result. */
     @Composable
     private fun GateResult(modifier: Modifier = Modifier) {
         val notices = remember { gateNotices(AdultGate.unlocked) }
