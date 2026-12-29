@@ -31,11 +31,26 @@ unavoidable wait is a brand-new install with no cache at all.
 - In-app indicators only: a "Refreshing…" chip while running, a toast on start and
   on finish.
 
-## Non-goals (v1)
+## Scope: phases
 
-- OS-level scheduled refresh while the app is fully closed (WorkManager/alarms).
-  Not needed: "proactive while active" + "serve-stale-and-refresh on launch"
-  together already mean the user never waits.
+- **Phase 1 (this build): in-app background refresh + stale-while-revalidate.** The
+  guaranteed, foreground foundation. Covers every case where a catalog cache already
+  exists — the manual button, the >24 h launch, proactive pre-expiry. Always works
+  (runs while the app is open). Ship and cold-verify on the TV before the rest.
+- **Phase 2 (fast follow): fresh-install optimistic render** (own section below).
+  Removes the only remaining wait — a brand-new install with no cache.
+- **Phase 3: WorkManager sleep-refresh** (own section below). Refreshes the catalog
+  while the TV screen is off, so the library is fresh on wake. The main win for this
+  user (TV asleep ~99% of the time), but it needs on-device verification because
+  Chromecast Doze behavior is uncertain; Phase 1's foreground paths are the fallback
+  if it proves unreliable.
+
+## Non-goals (Phase 1)
+
+- The fresh-install no-cache wait — Phase 2. In Phase 1 a first-ever launch still
+  shows the loader.
+- Refresh while the app is fully closed / TV asleep — Phase 3 (WorkManager). Phase 1
+  refreshes only while the app is open.
 - System (OS) notifications. Using in-app chip + toasts (decided — TV system
   notifications are unreliable).
 - Changing *what* a refresh fetches beyond: provider catalog, Live categories, and
@@ -115,6 +130,53 @@ unavoidable wait is a brand-new install with no cache at all.
 - Final toast strings (from the copy above).
 - The proactive age-check cadence (e.g., check on resume + every N minutes while
   active; threshold ~23 h).
+
+## Phase 2 (fast follow) — fresh-install optimistic render
+
+The only wait Phase 1 leaves is a brand-new install with no cache, where today the
+app blocks ~5.5 min while the provider sends its whole 240k-entry catalog. The
+"top 10" lists are TMDB data (fast); the slow part is *matching* them to the
+provider, which needs the full catalog (no per-title/partial provider endpoint).
+
+Approach: **decouple rendering from matching** on first run.
+1. Fetch the small TMDB lists (Trending, Most Popular, each genre's top items) and
+   paint them immediately — posters in seconds.
+2. Fetch the full provider catalog in the background (the unavoidable fetch).
+3. When it lands, confirm playability: drop any shown title the provider doesn't
+   carry, enable Play on the rest. On a 240k-title provider almost every big
+   Trending/Popular title is carried, so the correction is small.
+
+Decided: if the user taps a title before the catalog has finished, show a brief
+**"Still setting up your library — one moment"** and let them retry (no per-title
+provider lookup in v1).
+
+Separately improvable (not blocking): some of the ~5.5 min is the Chromecast
+*parsing* 240k objects, not just the download — parsing off the paint path / a
+leaner on-disk format could cut it. Tracked here, built when it earns priority.
+
+## Phase 3 — WorkManager sleep-refresh
+
+This user's TV is asleep ~99% of the time, so the best place to do the heavy
+catalog refresh is *during sleep*, before they ever turn it on.
+
+Approach: a **periodic WorkManager job** (interval ~12 h, constraint: network
+connected) that calls the same refresh path the coordinator uses — fetch catalog +
+Live, write caches, rebuild the index on disk. WorkManager runs during the system's
+Doze maintenance windows with the screen off, as long as the Chromecast stays
+powered and on wifi (it does; the TV turning off doesn't power the dongle down).
+
+Caveats and the reason this is its own phase:
+- **Timing is batched, not exact** (Doze). Fine for "keep it fresh."
+- **Chromecast Doze can be aggressive** — whether the job actually fires with the TV
+  off is **not guaranteed from docs and must be verified on the device**: schedule a
+  job that writes a timestamp, leave the TV off overnight, check in the morning
+  whether it ran. Only commit to this path once that passes.
+- If it proves unreliable on the Chromecast, **Phase 1's foreground paths already
+  cover it** (serve stale on wake + refresh behind). WorkManager is an optimization
+  on top, never the only mechanism.
+
+Layers cleanly on Phase 1: the job is just another caller of the shared refresh
+path; no new refresh logic.
 
 ## Review focus (inputs the spec implies — pin each with a test)
 
