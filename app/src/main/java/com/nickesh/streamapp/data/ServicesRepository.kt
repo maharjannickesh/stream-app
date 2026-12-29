@@ -9,14 +9,17 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 
 private const val MAX_HERO = 6
 private const val RAIL_LIMIT = 10
 // A genre the provider barely carries would otherwise page through all of TMDB.
 private const val MAX_RAIL_PAGES = 2
 
+@Serializable
 data class GenreRail(val id: Int, val name: String, val titles: List<PlayableTitle>)
 
+@Serializable
 data class CategoryHome(val hero: List<PlayableTitle>, val rails: List<GenreRail>)
 
 /** The TMDB listings the browse sections are built from. */

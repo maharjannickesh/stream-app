@@ -17,6 +17,13 @@ private const val KEPT = 50
 private const val TMDB_IMAGES = "https://image.tmdb.org/t/p/"
 private const val TMDB_MARK = "tmdb:"
 
+/** A TMDB image address as it is written to disk. Any other address is dropped. */
+internal fun shortenImage(url: String?): String? =
+    url?.takeIf { it.startsWith(TMDB_IMAGES) }?.let { TMDB_MARK + it.removePrefix(TMDB_IMAGES) }
+
+internal fun expandImage(stored: String?): String? =
+    stored?.let { TMDB_IMAGES + it.removePrefix(TMDB_MARK) }
+
 enum class ResumeKind { MOVIE, EPISODE }
 
 @Serializable
@@ -81,13 +88,13 @@ class ResumeStore(cacheDir: File) {
             return emptyList()
         }
         return stored.map {
-            it.copy(posterUrl = expand(it.posterUrl), backdropUrl = expand(it.backdropUrl))
+            it.copy(posterUrl = expandImage(it.posterUrl), backdropUrl = expandImage(it.backdropUrl))
         }
     }
 
     private fun write(items: List<ResumeItem>) {
         val stored = items.sortedByDescending { it.updatedAt }.take(KEPT).map {
-            it.copy(posterUrl = shorten(it.posterUrl), backdropUrl = shorten(it.backdropUrl))
+            it.copy(posterUrl = shortenImage(it.posterUrl), backdropUrl = shortenImage(it.backdropUrl))
         }
         val temp = File(file.path + ".tmp")
         try {
@@ -98,10 +105,4 @@ class ResumeStore(cacheDir: File) {
             temp.delete()
         }
     }
-
-    private fun shorten(url: String?): String? =
-        url?.takeIf { it.startsWith(TMDB_IMAGES) }?.let { TMDB_MARK + it.removePrefix(TMDB_IMAGES) }
-
-    private fun expand(stored: String?): String? =
-        stored?.let { TMDB_IMAGES + it.removePrefix(TMDB_MARK) }
 }
