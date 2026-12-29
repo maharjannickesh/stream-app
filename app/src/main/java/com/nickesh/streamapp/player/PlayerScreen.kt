@@ -143,11 +143,16 @@ fun PlayerScreen(
                 prepare()
             }
     }
+    val switchGuard = remember(url) { SwitchGuard() }
     // Written on this thread: the file is small, and Home must find it written when it comes back.
     fun save(): ResumeItem? {
         if (resume == null) return null
         // An idle player failed or never started, and its position says nothing.
         if (player.playbackState == Player.STATE_IDLE) return null
+        // What is stored still stands, and is what the TV's row should show.
+        if (switchGuard.holdsBack(player.currentPosition, player.duration)) {
+            return store.find(resume.key)
+        }
         return progressToSave(
             resume,
             store.find(resume.key),
@@ -243,9 +248,11 @@ fun PlayerScreen(
         if (!isSwitch(currentUrl, source)) return
         // Saved first, as with a subtitle.
         save()
+        val position = switchGuard.switching(player.currentPosition, player.duration)
         // One that is off is not carried over, so picking it again has to add it afresh.
         added = added.takeIf { subtitlesOn }
-        added?.let { player.addSubtitle(source.url, it) } ?: player.switchStream(source.url)
+        added?.let { player.addSubtitle(source.url, it, position) }
+            ?: player.switchStream(source.url, position)
         currentUrl = source.url
     }
 
@@ -471,14 +478,13 @@ private fun subtitleRenderers(context: Context) = object : DefaultRenderersFacto
 
 /** Reopens the stream at the same place with [subtitle] beside it, and shows it. */
 @OptIn(UnstableApi::class)
-private fun Player.addSubtitle(url: String, subtitle: Subtitle) {
+private fun Player.addSubtitle(url: String, subtitle: Subtitle, position: Long = currentPosition) {
     val track = MediaItem.SubtitleConfiguration.Builder(subtitle.url.toUri())
         .setId(SUBTITLE_ID)
         .setMimeType(MimeTypes.TEXT_VTT)
         .setLanguage(subtitle.language.ifEmpty { null })
         .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
         .build()
-    val position = currentPosition
     setSubtitlesEnabled(true)
     setMediaItem(
         MediaItem.Builder().setUri(url).setSubtitleConfigurations(listOf(track)).build(),
@@ -487,9 +493,9 @@ private fun Player.addSubtitle(url: String, subtitle: Subtitle) {
     prepare()
 }
 
-/** Reopens at the same place from another copy of the title. */
-private fun Player.switchStream(url: String) {
-    setMediaItem(MediaItem.fromUri(url), currentPosition)
+/** Reopens at [position] from another copy of the title. */
+private fun Player.switchStream(url: String, position: Long) {
+    setMediaItem(MediaItem.fromUri(url), position)
     prepare()
 }
 
