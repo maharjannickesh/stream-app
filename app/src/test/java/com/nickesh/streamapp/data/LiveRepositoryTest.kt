@@ -1,0 +1,264 @@
+package com.nickesh.streamapp.data
+
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class LiveRepositoryTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private val server = MockWebServer()
+    private val categories = mutableListOf<Pair<String, String>>()
+    private val streams = ConcurrentHashMap<String, List<Pair<Int, String>>>()
+    private val failing: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val requests = CopyOnWriteArrayList<String>()
+    private var selected = listOf("US", "UK")
+
+    @Before
+    fun setUp() {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val url = request.requestUrl!!
+                val action = url.queryParameter("action")!!
+                val id = url.queryParameter("category_id")
+                val key = if (action == "get_live_categories") "categories" else id ?: "all"
+                requests += key
+                if (key in failing) return MockResponse().setResponseCode(500)
+                val body = when (key) {
+                    "categories" -> categories.map { (id, name) ->
+                        """{"category_id":"$id","category_name":"$name"}"""
+                    }
+                    "all" -> streams.toSortedMap().flatMap { (id, rows) -> rows.map { row(id, it) } }
+                    else -> streams[key].orEmpty().map { row(key, it) }
+                }
+                return MockResponse().setBody(body.joinToString(",", "[", "]"))
+            }
+        }
+        server.start()
+    }
+
+    @After
+    fun tearDown() = server.shutdown()
+
+    private fun row(categoryId: String, channel: Pair<Int, String>) =
+        """{"stream_id":${channel.first},"name":"${channel.second}","category_id":"$categoryId"}"""
+
+    private fun category(id: String, name: String, vararg channels: Pair<Int, String>) {
+        categories += id to name
+        streams[id] = channels.toList()
+    }
+
+    private fun numbered(ids: IntRange) = ids.map { it to "CH $it" }.toTypedArray()
+
+    private val repo by lazy {
+        val client = XtreamClient(OkHttpClient(), server.url("/").toString(), "u", "p")
+        LiveRepository(LiveCatalog(client, folder.root), client) { selected }
+    }
+
+    private fun List<Channel>.ids() = map { it.streamId }
+
+    private fun sample() {
+        category("1", "AR| NEWS", 100 to "AR ONE")
+        category("2", "AR| SPORTS")
+        category("3", "AR| MOVIES")
+        category("4", "ASIA| NEPAL", 200 to "## NEPAL ##", 201 to "NP ONE", 202 to "NP TWO")
+        category("5", "UK| SKY SPORTS ᴴᴰ", 300 to "UK SPORT")
+        category("6", "US| ENTERTAINMENT", 400 to "US FUN")
+        category("7", "US| CINEMA", 500 to "US FILM")
+        category("8", "DE| KINDER", 600 to "DE KID")
+        category("9", "##### VIP #####")
+        category("10", "UK| KIDS", 700 to "#####", 701 to "- NO EVENT STREAMING -")
+    }
+
+    @Test
+    fun `regions promote US UK and Nepal then go by category count`() = runTest {
+        sample()
+        selected = listOf("DE")
+
+        val regions = repo.regions()
+
+        assertEquals(listOf("US", "UK", "NEPAL", "AR", "DE"), regions.map { it.code })
+        assertEquals(listOf(2, 2, 1, 3, 1), regions.map { it.categoryCount })
+        assertEquals("Nepal", regions[2].name)
+        assertTrue(regions.all { it.channelCount == null })
+    }
+
+    @Test
+    fun `content sections cover the selected regions in order and omit empty ones`() = runTest {
+        sample()
+
+        val sections = repo.contentSections()
+
+        assertEquals(listOf("Sports", "Movies", "Entertainment"), sections.map { it.type })
+        assertEquals(listOf(300), sections[0].channels.ids())
+        assertEquals("UK", sections[0].channels.single().region)
+        assertEquals(listOf(500), sections[1].channels.ids())
+        assertEquals("US", sections[2].channels.single().region)
+        assertTrue(requests.none { it in listOf("1", "2", "3", "4", "8", "9") })
+    }
+
+    @Test
+    fun `no selection means the default regions`() = runTest {
+        sample()
+        selected = emptyList()
+
+        val general = repo.contentSections().single { it.type == "General" }
+
+        assertEquals(listOf(201, 202), general.channels.ids())
+    }
+
+    @Test
+    fun `a section is capped and shares the room between regions`() = runTest {
+        category("1", "US| SPORTS A", *numbered(1..50))
+        category("2", "US| SPORTS B", *numbered(51..100))
+        category("3", "US| SPORTS C", *numbered(101..150))
+        category("4", "UK| SPORTS", *numbered(151..200))
+
+        val channels = repo.contentSections().single().channels
+
+        assertEquals((1..10).toList() + (151..160), channels.ids())
+        assertTrue("2" !in requests && "3" !in requests)
+    }
+
+    @Test
+    fun `a failing category costs only its own channels`() = runTest {
+        sample()
+        failing += "5"
+
+        assertEquals(listOf("Movies", "Entertainment"), repo.contentSections().map { it.type })
+    }
+
+    @Test
+    fun `a small country is one flat group`() = runTest {
+        sample()
+
+        val groups = repo.countryChannels("NEPAL")
+
+        assertEquals(listOf(""), groups.map { it.first })
+        assertEquals(listOf(201, 202), groups.single().second.ids())
+        assertEquals("NEPAL", groups.single().second.first().region)
+    }
+
+    @Test
+    fun `a big country is grouped by cleaned category name`() = runTest {
+        category("1", "US| NEWS ᴴᴰ", *numbered(1..30))
+        category("2", "US| NEWS ʰᵉᵛᶜ", *numbered(31..40))
+        category("3", "US| SPORTS", *numbered(41..60))
+        category("4", "US| EMPTY")
+
+        val groups = repo.countryChannels("US")
+
+        assertEquals(listOf("NEWS", "SPORTS"), groups.map { it.first })
+        assertEquals((1..40).toList(), groups[0].second.ids())
+    }
+
+    @Test
+    fun `a region with no categories is empty`() = runTest {
+        sample()
+
+        assertEquals(emptyList<Pair<String, List<Channel>>>(), repo.countryChannels("ZZ"))
+    }
+
+    @Test
+    fun `a country whose every category fails is thrown`() {
+        sample()
+        failing += "4"
+
+        assertThrows(IOException::class.java) { runBlocking { repo.countryChannels("NEPAL") } }
+    }
+
+    @Test
+    fun `a category is paged and says when there is no more`() = runTest {
+        category("1", "US| NEWS", 99 to "#####", *numbered(1..5), 98 to "- NO EVENT -")
+
+        val (first, more) = repo.channelsByCategory("1", 1, 2)
+        val (last, moreAfterLast) = repo.channelsByCategory("1", 3, 2)
+        val (beyond, moreBeyond) = repo.channelsByCategory("1", 9, 2)
+
+        assertEquals(listOf(1, 2), first.ids())
+        assertEquals("US", first.first().region)
+        assertTrue(more)
+        assertEquals(listOf(5), last.ids())
+        assertEquals(false, moreAfterLast)
+        assertEquals(emptyList<Channel>() to false, beyond to moreBeyond)
+    }
+
+    @Test
+    fun `an unknown category is filed under OTHER`() = runTest {
+        streams["77"] = listOf(1 to "LOST")
+
+        assertEquals("OTHER", repo.channelsByCategory("77", 1, 10).first.single().region)
+    }
+
+    @Test
+    fun `searching the selected regions leaves the others out and is built once`() = runTest {
+        sample()
+
+        val first = repo.searchIndex(Scope.REGIONS)
+        val second = repo.searchIndex(Scope.REGIONS)
+
+        assertEquals(setOf(300, 400, 500), first.ids().toSet())
+        assertEquals(first, second)
+        assertEquals(1, requests.count { it == "5" })
+        assertTrue("all" !in requests)
+    }
+
+    @Test
+    fun `a changed selection rebuilds the search index`() = runTest {
+        sample()
+        repo.searchIndex(Scope.REGIONS)
+        selected = listOf("DE")
+
+        assertEquals(listOf(600), repo.searchIndex(Scope.REGIONS).ids())
+    }
+
+    @Test
+    fun `searching all countries takes one request and keeps it`() = runTest {
+        sample()
+
+        val all = repo.searchIndex(Scope.ALL)
+        repo.searchIndex(Scope.ALL)
+
+        assertEquals(setOf(100, 201, 202, 300, 400, 500, 600), all.ids().toSet())
+        assertEquals("AR", all.first { it.streamId == 100 }.region)
+        assertEquals(listOf("categories", "all"), requests.toList())
+    }
+
+    @Test
+    fun `a failed search is thrown and tried again`() {
+        sample()
+        failing += "all"
+
+        assertThrows(IOException::class.java) { runBlocking { repo.searchIndex(Scope.ALL) } }
+        failing.clear()
+
+        assertEquals(7, runBlocking { repo.searchIndex(Scope.ALL) }.size)
+    }
+
+    @Test
+    fun `a partial search index is not kept`() = runTest {
+        sample()
+        failing += "5"
+
+        assertEquals(setOf(400, 500), repo.searchIndex(Scope.REGIONS).ids().toSet())
+        failing.clear()
+
+        assertEquals(setOf(300, 400, 500), repo.searchIndex(Scope.REGIONS).ids().toSet())
+    }
+}

@@ -16,6 +16,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.json.decodeToSequence
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -87,6 +88,14 @@ class XtreamClient(
     }
 
     fun liveUrl(streamId: Int, ext: String = "ts"): String = streamUrl("live", streamId, ext)
+
+    /** Whether writing [url] down would give away the provider's address or a password. */
+    internal fun isSecretUrl(url: String): Boolean {
+        val hostName = host.toHttpUrlOrNull()?.host ?: host.substringAfter("://")
+        return (hostName.isNotEmpty() && url.contains(hostName, ignoreCase = true)) ||
+            (pass.isNotEmpty() && (pass in url || encodeSegment(pass) in url)) ||
+            "/live/" in url
+    }
 
     fun movieUrl(entry: ProviderEntry): String =
         streamUrl("movie", entry.id, entry.container ?: DEFAULT_CONTAINER)

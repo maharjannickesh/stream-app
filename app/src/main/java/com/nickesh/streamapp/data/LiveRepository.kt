@@ -1,0 +1,222 @@
+package com.nickesh.streamapp.data
+
+import java.io.IOException
+import java.util.logging.Logger
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+private const val SECTION_LIMIT = 20
+// Keeps one long category from filling a section by itself.
+private const val SECTION_PER_CATEGORY = 10
+/** A country with no more channels than this is shown as one grid. */
+private const val FLAT_COUNTRY_LIMIT = 40
+// The provider is asked for one category at a time, and not for all of them at once.
+private const val PARALLEL_FETCHES = 6
+
+private const val OTHER_REGION = "OTHER"
+private val PROMOTED_REGIONS = listOf("US", "UK", "NEPAL")
+private val CONTENT_ORDER = listOf(
+    "Sports", "News", "Movies", "Entertainment", "Kids", "Documentary", "Music", "General",
+)
+
+/** Regions with no entry go by their code. */
+private val REGION_NAMES = mapOf(
+    "US" to "United States", "UK" to "United Kingdom", "NEPAL" to "Nepal", "ES" to "Spain",
+    "DE" to "Germany", "FR" to "France", "CA" to "Canada", "NL" to "Netherlands",
+    "SE" to "Sweden", "IT" to "Italy", "TR" to "Turkey", "PL" to "Poland", "AR" to "Arabic",
+    "ASIA" to "Asia", OTHER_REGION to "Other",
+)
+
+/** [channelCount] is null when it is not known without loading every category. */
+data class Region(
+    val code: String,
+    val name: String,
+    val categoryCount: Int,
+    val channelCount: Int?,
+)
+
+data class ContentSection(val type: String, val channels: List<Channel>)
+
+/** How far a channel search looks. */
+enum class Scope { REGIONS, ALL }
+
+/**
+ * The Live TV section. [regions] gives the user's chosen ones; none chosen means the defaults.
+ * Every call throws if the categories cannot be loaded. A category whose channels cannot be loaded
+ * is left out, except by [channelsByCategory], which throws so a pager can tell that from the end.
+ */
+class LiveRepository(
+    private val catalog: LiveCatalog,
+    private val client: XtreamClient,
+    private val regions: () -> List<String>,
+) {
+    private val searchLock = Mutex()
+    private val searchIndexes = mutableMapOf<Any, List<Channel>>()
+
+    suspend fun regions(): List<Region> =
+        categories().groupBy { it.region() }
+            .map { (code, found) -> Region(code, REGION_NAMES[code] ?: code, found.size, null) }
+            .sortedWith(
+                compareBy<Region> {
+                    PROMOTED_REGIONS.indexOf(it.code).takeIf { at -> at >= 0 }
+                        ?: PROMOTED_REGIONS.size
+                }.thenByDescending { it.categoryCount }.thenBy { it.code },
+            )
+
+    /** The chosen regions' channels by kind of content, a few of each. */
+    suspend fun contentSections(): List<ContentSection> {
+        val categories = categories()
+        val regionIds = categories.regionIds()
+        val buckets = categories.inSelectedRegions().groupBy {
+            LiveNaming.contentType(LiveNaming.clean(LiveNaming.region(it.rawName).second))
+        }
+        return coroutineScope {
+            CONTENT_ORDER.map { type ->
+                async { ContentSection(type, sample(buckets[type].orEmpty(), regionIds)) }
+            }.awaitAll()
+        }.filter { it.channels.isNotEmpty() }
+    }
+
+    /**
+     * A region's channels under their category names, or for a small region all of them under "".
+     * Categories that differ only in codec or quality share a name, so they are merged.
+     */
+    suspend fun countryChannels(region: String): List<Pair<String, List<Channel>>> {
+        val categories = categories()
+        val wanted = categories.filter { it.region() == region }
+        val loaded = load(wanted, categories.regionIds())
+        val groups = loaded.groupBy(
+            { (category, _) ->
+                LiveNaming.clean(LiveNaming.region(category.rawName).second).ifEmpty { "Other" }
+            },
+            { (_, channels) -> channels },
+        ).map { (name, lists) -> name to lists.flatten().distinctBy { it.streamId } }
+            .filter { it.second.isNotEmpty() }
+        val all = groups.flatMap { it.second }.distinctBy { it.streamId }
+        return when {
+            all.isEmpty() -> emptyList()
+            all.size <= FLAT_COUNTRY_LIMIT -> listOf("" to all)
+            else -> groups
+        }
+    }
+
+    /** One page of a category, counting from 1, and whether there are more. */
+    suspend fun channelsByCategory(
+        categoryId: String,
+        page: Int,
+        pageSize: Int,
+    ): Pair<List<Channel>, Boolean> {
+        val all = catalog.channels(categoryId).shown(categories().regionIds())
+        val from = (page - 1) * pageSize
+        return all.drop(from).take(pageSize) to (from + pageSize < all.size)
+    }
+
+    /**
+     * Every channel in [scope], to search by name. Kept in memory once built in full. All countries
+     * are asked for in one request and not written to disk.
+     */
+    suspend fun searchIndex(scope: Scope): List<Channel> = searchLock.withLock {
+        val key: Any = if (scope == Scope.ALL) Scope.ALL else selected().toSet()
+        searchIndexes[key]?.let { return@withLock it }
+        val categories = categories()
+        val regionIds = categories.regionIds()
+        if (scope == Scope.ALL) {
+            val streams = client.liveStreams()
+            withContext(Dispatchers.Default) { streams.shown(regionIds) }
+                .also { searchIndexes[key] = it }
+        } else {
+            val wanted = categories.inSelectedRegions()
+            val loaded = load(wanted, regionIds)
+            loaded.flatMap { it.second }.distinctBy { it.streamId }
+                // A partial index is used but not kept, so the next search tries again.
+                .also { if (loaded.size == wanted.size) searchIndexes[key] = it }
+        }
+    }
+
+    private suspend fun categories(): List<LiveCategory> =
+        catalog.categories().filterNot { LiveNaming.isSeparator(it.rawName) }
+
+    private fun selected(): List<String> = regions.invoke().ifEmpty { DEFAULT_LIVE_REGIONS }
+
+    private fun LiveCategory.region(): String = LiveNaming.region(rawName).first
+
+    private fun List<LiveCategory>.regionIds(): Map<String, String> =
+        associate { it.id to it.region() }
+
+    private fun List<LiveCategory>.inSelectedRegions(): List<LiveCategory> {
+        val chosen = selected().toSet()
+        return filter { it.region() in chosen }
+    }
+
+    /** Drops rows that are not channels and fills in the region, which stream rows lack. */
+    private fun List<Channel>.shown(regionIds: Map<String, String>): List<Channel> =
+        filterNot { LiveNaming.isSeparator(it.name) || isPlaceholder(it.name) }
+            .distinctBy { it.streamId }
+            .map { it.copy(region = regionIds[it.categoryId] ?: OTHER_REGION) }
+
+    /** An empty pay-per-view slot. */
+    private fun isPlaceholder(name: String): Boolean {
+        val upper = name.trim().uppercase()
+        return upper.startsWith("- NO EVENT") || "NO EVENT STREAMING" in upper
+    }
+
+    /** Takes from each region's categories in turn, loading no more of them than it needs. */
+    private suspend fun sample(
+        categories: List<LiveCategory>,
+        regionIds: Map<String, String>,
+    ): List<Channel> {
+        val byRegion = categories.groupBy { it.region() }
+        val queues = selected().distinct().mapNotNull { byRegion[it] }
+        val turns = (0 until (queues.maxOfOrNull { it.size } ?: 0))
+            .flatMap { turn -> queues.mapNotNull { it.getOrNull(turn) } }
+        val found = LinkedHashMap<Int, Channel>()
+        for (category in turns) {
+            if (found.size >= SECTION_LIMIT) break
+            val channels = attempt { catalog.channels(category.id).shown(regionIds) } ?: continue
+            channels.filterNot { it.streamId in found }
+                .take(minOf(SECTION_PER_CATEGORY, SECTION_LIMIT - found.size))
+                .forEach { found[it.streamId] = it }
+        }
+        return found.values.toList()
+    }
+
+    /** The categories that loaded, with their channels. Throws if there were some and none did. */
+    private suspend fun load(
+        categories: List<LiveCategory>,
+        regionIds: Map<String, String>,
+    ): List<Pair<LiveCategory, List<Channel>>> {
+        val loaded = categories.chunked(PARALLEL_FETCHES).flatMap { chunk ->
+            coroutineScope {
+                chunk.map { category ->
+                    async {
+                        attempt { catalog.channels(category.id).shown(regionIds) }
+                            ?.let { category to it }
+                    }
+                }.awaitAll()
+            }.filterNotNull()
+        }
+        if (loaded.isEmpty() && categories.isNotEmpty()) {
+            throw IOException("Live channels failed to load")
+        }
+        return loaded
+    }
+
+    /** Null if [block] failed in any way. Cancellation is not a failure and passes through. */
+    private inline fun <T> attempt(block: () -> T): T? =
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The class only: provider messages and URLs can carry the password.
+            Logger.getLogger(LiveRepository::class.java.name)
+                .warning("Live load failed: ${e::class.simpleName}")
+            null
+        }
+}

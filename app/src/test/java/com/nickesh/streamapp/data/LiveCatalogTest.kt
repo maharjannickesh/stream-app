@@ -1,0 +1,143 @@
+package com.nickesh.streamapp.data
+
+import java.io.File
+import kotlinx.coroutines.test.runTest
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+private const val DAY_MS = 24 * 60 * 60 * 1000L
+private const val PASSWORD = "s3cret-pass"
+
+class LiveCatalogTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private val server = MockWebServer().apply { start() }
+    private val client = XtreamClient(OkHttpClient(), server.url("/").toString(), "u", PASSWORD)
+    private var now = 1_000_000L
+
+    private val categories = """[{"category_id":"12","category_name":"UK| SKY"}]"""
+
+    @After
+    fun tearDown() = server.shutdown()
+
+    private fun catalog() = LiveCatalog(client, folder.root) { now }
+
+    private fun enqueue(body: String) = server.enqueue(MockResponse().setBody(body))
+
+    private fun stream(id: Int, logo: String = "http://logo.example/$id.png") =
+        """{"stream_id":$id,"name":"UK: CH $id","stream_icon":"$logo","category_id":"12"}"""
+
+    private fun channel(id: Int, logo: String? = "http://logo.example/$id.png") =
+        Channel(id, "UK: CH $id", logo, null, "12", "", false)
+
+    private fun file(name: String) = File(folder.root, name)
+
+    @Test
+    fun `categories round trip through the cache`() = runTest {
+        enqueue(categories)
+
+        val first = catalog().categories()
+        val second = catalog().categories()
+
+        assertEquals(listOf(LiveCategory("12", "UK| SKY")), first)
+        assertEquals(first, second)
+        assertEquals(1, server.requestCount)
+        assertTrue(file("live_categories.json").exists())
+        assertFalse(file("live_categories.json.tmp").exists())
+    }
+
+    @Test
+    fun `channels are cached per category`() = runTest {
+        enqueue("[${stream(1)}]")
+        enqueue("[]")
+
+        assertEquals(listOf(channel(1)), catalog().channels("12"))
+        assertEquals(emptyList<Channel>(), catalog().channels("13"))
+        assertEquals(listOf(channel(1)), catalog().channels("12"))
+
+        assertEquals(2, server.requestCount)
+        assertTrue(file("live_ch_12.json").exists())
+        assertFalse(file("live_ch_12.json.tmp").exists())
+    }
+
+    @Test
+    fun `a cache older than a day is fetched again`() = runTest {
+        enqueue("[${stream(1)}]")
+        enqueue("[${stream(2)}]")
+        catalog().channels("12")
+
+        now += DAY_MS
+        assertEquals(listOf(channel(1)), catalog().channels("12"))
+        now += 1
+        assertEquals(listOf(channel(2)), catalog().channels("12"))
+    }
+
+    @Test
+    fun `a corrupt cache is fetched again rather than thrown`() = runTest {
+        file("live_categories.json").writeText("{not json")
+        file("live_ch_12.json").writeText("""{"fetchedAt":1}""")
+        enqueue(categories)
+        enqueue("[${stream(1)}]")
+
+        assertEquals(1, catalog().categories().size)
+        assertEquals(listOf(channel(1)), catalog().channels("12"))
+    }
+
+    @Test
+    fun `a category id cannot name a file outside the cache`() = runTest {
+        enqueue("[${stream(1)}]")
+
+        catalog().channels("../../x")
+
+        assertTrue(file("live_ch_______x.json").exists())
+    }
+
+    @Test
+    fun `nothing secret is written to disk`() = runTest {
+        val host = server.hostName
+        val rows = listOf(
+            stream(1, "http://$host:${server.port}/logo.png"),
+            stream(2, "HTTPS://${host.uppercase()}/picons/2.png"),
+            stream(3, "http://other.example/live/u/$PASSWORD/3.ts"),
+            stream(4, "http://other.example/get.php?password=$PASSWORD"),
+            stream(5),
+        )
+        enqueue(categories)
+        enqueue(rows.joinToString(",", "[", "]"))
+
+        catalog().categories()
+        val channels = catalog().channels("12")
+
+        assertEquals(listOf(null, null, null, null, channel(5).logoUrl), channels.map { it.logoUrl })
+        folder.root.listFiles()!!.forEach {
+            val text = it.readText()
+            assertFalse(it.name, text.contains(host, ignoreCase = true))
+            assertFalse(it.name, PASSWORD in text)
+            assertFalse(it.name, "/live/" in text)
+        }
+        assertNull(channels.first().logoUrl)
+    }
+
+    @Test
+    fun `clear removes the live files and nothing else`() = runTest {
+        enqueue(categories)
+        enqueue("[]")
+        catalog().categories()
+        catalog().channels("12")
+        file("resume.json").writeText("[]")
+
+        LiveCatalog.clear(folder.root)
+
+        assertEquals(listOf("resume.json"), folder.root.list()!!.toList())
+    }
+}
