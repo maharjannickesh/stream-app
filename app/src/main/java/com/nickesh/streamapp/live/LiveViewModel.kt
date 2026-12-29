@@ -108,6 +108,12 @@ class LiveViewModel(
         updateShelves { recordRecent(saved) }
     }
 
+    /** Plays [channel] through [start] and records it: every surface that plays goes through here. */
+    fun play(channel: Channel, start: (Channel) -> Unit) {
+        onPlayed(channel)
+        start(channel)
+    }
+
     /** Reads the stores again: a view model for other regions may have written them since. */
     fun refreshShelves() = updateShelves {}
 

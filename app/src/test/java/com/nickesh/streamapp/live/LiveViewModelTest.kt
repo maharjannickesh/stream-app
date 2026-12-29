@@ -286,6 +286,18 @@ class LiveViewModelTest {
         assertEquals(listOf(saved(other), saved(guided)), vm.recents.value)
     }
 
+    // What the landing, a country page and a "See all" grid all play through.
+    @Test
+    fun playStartsTheChannelAndRecordsARecent() = runTest(dispatcher) {
+        val vm = shelved()
+        runCurrent()
+        val started = mutableListOf<Channel>()
+        vm.play(guided) { started += it }
+        assertEquals(listOf(guided), started)
+        runCurrent()
+        assertEquals(listOf(saved(guided)), vm.recents.value)
+    }
+
     @Test
     fun refreshShowsWhatAnotherViewModelStored() = runTest(dispatcher) {
         val vm = shelved()

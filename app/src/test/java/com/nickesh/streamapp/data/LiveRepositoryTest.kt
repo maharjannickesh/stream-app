@@ -101,6 +101,32 @@ class LiveRepositoryTest {
 
     private fun List<Channel>.ids() = map { it.streamId }
 
+    private var reads = 0
+
+    /** As if the user changed regions just after they were first read. */
+    private fun changingRepo(): LiveRepository {
+        category("5", "UK| SPORTS", 300 to "UK SPORT")
+        category("6", "US| SPORTS", 400 to "US SPORT")
+        val client = XtreamClient(OkHttpClient(), server.url("/").toString(), "u", "p")
+        return LiveRepository(LiveCatalog(client, folder.root), client, tmdb) {
+            if (reads++ == 0) listOf("US") else listOf("UK")
+        }
+    }
+
+    @Test
+    fun contentSectionsReadTheRegionsOnce() = runTest {
+        val sections = changingRepo().contentSections()
+        assertEquals(listOf(400), sections.flatMap { it.channels }.ids())
+        assertEquals(1, reads)
+    }
+
+    @Test
+    fun searchIndexReadsTheRegionsOnce() = runTest {
+        val index = changingRepo().searchIndex(Scope.REGIONS)
+        assertEquals(listOf(400), index.ids())
+        assertEquals(1, reads)
+    }
+
     private fun sample() {
         category("1", "AR| NEWS", 100 to "AR ONE")
         category("2", "AR| SPORTS")

@@ -33,6 +33,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.nickesh.streamapp.config.AppConfig
 import com.nickesh.streamapp.config.Config
+import com.nickesh.streamapp.data.Channel
 import com.nickesh.streamapp.data.HomeCache
 import com.nickesh.streamapp.data.HomeRepository
 import com.nickesh.streamapp.data.DEFAULT_LIVE_REGIONS
@@ -129,9 +130,7 @@ class MainActivity : ComponentActivity() {
         // Locals, as above.
         val client = xtream
         val cat = liveCatalog
-        LiveRepository(cat, client, titleSource) {
-            Config.current().liveRegions.ifEmpty { DEFAULT_LIVE_REGIONS }
-        }
+        LiveRepository(cat, client, titleSource, ::chosenLiveRegions)
     }
     private val home: HomeViewModel by viewModels {
         viewModelFactory {
@@ -213,6 +212,8 @@ class MainActivity : ComponentActivity() {
         val play = { url: String, label: String, resume: ResumeItem?, live: Boolean ->
             navigator.push(Screen.Player(url, label, resume, live))
         }
+        // A live channel: nothing to resume, and no seeking. Its URL is only ever built here.
+        val playChannel = { ch: Channel -> play(xtream.liveUrl(ch.streamId), ch.name, null, true) }
         // Films and episodes, which can be sought.
         val playVod = { url: String, label: String, resume: ResumeItem? ->
             play(url, label, resume, false)
@@ -288,11 +289,7 @@ class MainActivity : ComponentActivity() {
                         searchVm = liveSearchViewModel(),
                         active = section,
                         onSelect = navigator::selectSection,
-                        // Nothing to resume, and no seeking.
-                        onPlay = { ch ->
-                            vm.onPlayed(ch)
-                            play(xtream.liveUrl(ch.streamId), ch.name, null, true)
-                        },
+                        onPlay = recordingPlayer(playChannel),
                         onOpenCountries = navigator::openCountries,
                         onOpenCountry = navigator::openCountry,
                         onOpenSection = navigator::openSection,
@@ -310,7 +307,7 @@ class MainActivity : ComponentActivity() {
                     LiveCountryScreen(
                         region = region,
                         load = { repo.countryChannels(region) },
-                        onPlay = { ch -> play(xtream.liveUrl(ch.streamId), ch.name, null, true) },
+                        onPlay = recordingPlayer(playChannel),
                         onBack = back,
                     )
                 }
@@ -318,7 +315,7 @@ class MainActivity : ComponentActivity() {
                     LiveSectionScreen(
                         type = top.type,
                         vm = liveSectionViewModel(top.type),
-                        onPlay = { ch -> play(xtream.liveUrl(ch.streamId), ch.name, null, true) },
+                        onPlay = recordingPlayer(playChannel),
                         onBack = back,
                     )
                 }
@@ -375,6 +372,13 @@ class MainActivity : ComponentActivity() {
             )
         }
 
+    /** Every Live TV page plays through this, so what it plays is recorded as recently watched. */
+    @Composable
+    private fun recordingPlayer(start: (Channel) -> Unit): (Channel) -> Unit {
+        val vm = liveViewModel()
+        return { ch -> vm.play(ch, start) }
+    }
+
     @Composable
     private fun liveViewModel(): LiveViewModel =
         viewModel(key = regionKey(stateKey(Screen.Live))) {
@@ -408,7 +412,7 @@ class MainActivity : ComponentActivity() {
     private fun liveSearchViewModel(): LiveSearchViewModel =
         viewModel(key = regionKey("search-live")) {
             val repo = liveRepo
-            LiveSearchViewModel(index = repo::searchIndex)
+            LiveSearchViewModel(index = repo::searchIndex, regions = ::chosenLiveRegions)
         }
 
     @Composable
@@ -452,6 +456,9 @@ private fun stateKey(screen: Screen): String = when (screen) {
     is Screen.LiveSection -> "live-section-${screen.type}"
     is Screen.Player -> "player"
 }
+
+private fun chosenLiveRegions(): List<String> =
+    Config.current().liveRegions.ifEmpty { DEFAULT_LIVE_REGIONS }
 
 /**
  * For a view model whose content depends on the chosen live regions: another choice gets a fresh one,

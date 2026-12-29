@@ -26,7 +26,7 @@ import kotlinx.coroutines.withContext
 // More than anyone would scroll through, and few enough to lay out without a stutter.
 private const val MAX_RESULTS = 200
 
-/** [channels] are in the order shown: the default regions' first, then the rest by region name. */
+/** [channels] are in the order shown: the chosen regions' first, then the rest by region name. */
 data class LiveSearchState(
     val query: String = "",
     val scope: Scope = Scope.REGIONS,
@@ -42,6 +42,8 @@ data class LiveSearchState(
  */
 class LiveSearchViewModel(
     private val index: suspend (Scope) -> List<Channel>,
+    // The chosen regions in the user's order; none chosen means the defaults.
+    private val regions: () -> List<String> = { DEFAULT_LIVE_REGIONS },
     private val debounceMs: Long = 180L,
     // All countries is tens of thousands of names, too many to go through on the main thread.
     private val compute: CoroutineDispatcher = Dispatchers.Default,
@@ -103,15 +105,17 @@ class LiveSearchViewModel(
         }
     }
 
-    private fun matches(channels: List<Channel>, query: String): List<Channel> =
-        channels.filter { it.name.contains(query, ignoreCase = true) }
+    private fun matches(channels: List<Channel>, query: String): List<Channel> {
+        val order = regions().ifEmpty { DEFAULT_LIVE_REGIONS }
+        // Ordered before the cut, so a chosen region's matches are not the ones lost.
+        return channels.filter { it.name.contains(query, ignoreCase = true) }
             .sortedWith(
                 compareBy<Channel> {
-                    DEFAULT_LIVE_REGIONS.indexOf(it.region).takeIf { at -> at >= 0 }
-                        ?: DEFAULT_LIVE_REGIONS.size
+                    order.indexOf(it.region).takeIf { at -> at >= 0 } ?: order.size
                 }.thenBy { RegionNames.of(it.region) },
             )
             .take(MAX_RESULTS)
+    }
 
     private fun load(scope: Scope): Deferred<List<Channel>?> {
         loading[scope]?.let { return it }

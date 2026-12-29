@@ -276,6 +276,34 @@ class LiveSearchViewModelTest {
         assertEquals(listOf(901, 900, 1, 2), vm.ids.take(4))
     }
 
+    private fun sky(id: Int, region: String) =
+        Channel(id, "Sky $id", null, null, "c", region, false)
+
+    private fun choosing(chosen: List<String>, found: List<Channel>) = LiveSearchViewModel(
+        index = { found },
+        regions = { chosen },
+        debounceMs = 180,
+        compute = dispatcher,
+    )
+
+    @Test
+    fun chosenRegionsComeFirstInTheirOrderAndSurviveTheCap() = runTest(dispatcher) {
+        val many = (1..300).map { sky(it, "US") } + sky(900, "UK") + sky(901, "CA")
+        val vm = choosing(listOf("CA", "UK"), many)
+        vm.onQuery("sky")
+        advanceUntilIdle()
+        assertEquals(200, vm.ids.size)
+        assertEquals(listOf(901, 900, 1, 2), vm.ids.take(4))
+    }
+
+    @Test
+    fun noChosenRegionsMeansTheDefaultOrder() = runTest(dispatcher) {
+        val vm = choosing(emptyList(), listOf(sky(1, "CA"), sky(2, "UK"), sky(3, "US")))
+        vm.onQuery("sky")
+        advanceUntilIdle()
+        assertEquals(listOf(3, 2, 1), vm.ids)
+    }
+
     @Test
     fun aCancelledLoadIsNotAFailureAndDoesNotWedgeTheNextSearch() = runTest(dispatcher) {
         val vm = viewModel {

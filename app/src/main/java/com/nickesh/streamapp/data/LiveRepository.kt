@@ -64,12 +64,14 @@ class LiveRepository(
 
     /** The chosen regions' channels by kind of content, a few of each. */
     suspend fun contentSections(): List<ContentSection> {
+        // Read once, here and below: the choice can change while a load is under way.
+        val chosen = selected()
         val categories = categories()
         val regionIds = categories.regionIds()
-        val buckets = categories.inSelectedRegions().groupBy { it.contentType() }
+        val buckets = categories.inRegions(chosen).groupBy { it.contentType() }
         return coroutineScope {
             CONTENT_ORDER.map { type ->
-                async { ContentSection(type, sample(buckets[type].orEmpty(), regionIds)) }
+                async { ContentSection(type, sample(buckets[type].orEmpty(), regionIds, chosen)) }
             }.awaitAll()
         }.filter { it.channels.isNotEmpty() }
     }
@@ -124,7 +126,7 @@ class LiveRepository(
                 regionIds = all.regionIds()
                 val order = selected()
                 ArrayDeque(
-                    all.inSelectedRegions()
+                    all.inRegions(order)
                         .filter { it.contentType() == type }
                         .sortedBy { order.indexOf(it.region()) },
                 ).also { waiting = it }
@@ -159,7 +161,8 @@ class LiveRepository(
      * are asked for in one request and not written to disk.
      */
     suspend fun searchIndex(scope: Scope): List<Channel> = searchLock.withLock {
-        val key: Any = if (scope == Scope.ALL) Scope.ALL else selected().toSet()
+        val chosen = selected()
+        val key: Any = if (scope == Scope.ALL) Scope.ALL else chosen.toSet()
         searchIndexes[key]?.let { return@withLock it }
         val categories = categories()
         val regionIds = categories.regionIds()
@@ -168,7 +171,7 @@ class LiveRepository(
             withContext(Dispatchers.Default) { streams.shown(regionIds) }
                 .also { searchIndexes[key] = it }
         } else {
-            val wanted = categories.inSelectedRegions()
+            val wanted = categories.inRegions(chosen)
             val loaded = load(wanted, regionIds)
             loaded.flatMap { it.second }.distinctBy { it.streamId }
                 // A partial index is used but not kept, so the next search tries again.
@@ -204,9 +207,9 @@ class LiveRepository(
     private fun List<LiveCategory>.regionIds(): Map<String, String> =
         associate { it.id to it.region() }
 
-    private fun List<LiveCategory>.inSelectedRegions(): List<LiveCategory> {
-        val chosen = selected().toSet()
-        return filter { it.region() in chosen }
+    private fun List<LiveCategory>.inRegions(regions: List<String>): List<LiveCategory> {
+        val wanted = regions.toSet()
+        return filter { it.region() in wanted }
     }
 
     /** Drops rows that are not channels and fills in the region, which stream rows lack. */
@@ -225,9 +228,10 @@ class LiveRepository(
     private suspend fun sample(
         categories: List<LiveCategory>,
         regionIds: Map<String, String>,
+        chosen: List<String>,
     ): List<Channel> {
         val byRegion = categories.groupBy { it.region() }
-        val queues = selected().distinct().mapNotNull { byRegion[it] }
+        val queues = chosen.distinct().mapNotNull { byRegion[it] }
         val turns = (0 until (queues.maxOfOrNull { it.size } ?: 0))
             .flatMap { turn -> queues.mapNotNull { it.getOrNull(turn) } }
         val found = LinkedHashMap<Int, Channel>()
