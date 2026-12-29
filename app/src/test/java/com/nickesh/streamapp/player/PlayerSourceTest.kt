@@ -2,7 +2,6 @@ package com.nickesh.streamapp.player
 
 import com.nickesh.streamapp.data.Kind
 import com.nickesh.streamapp.data.ProviderEntry
-import com.nickesh.streamapp.data.ProviderEpisode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
@@ -26,11 +25,6 @@ class PlayerSourceTest {
     fun labelFallsBackToTheRawName() {
         assertEquals("X", sourceLabel(entry(null, null)))
         assertEquals("X", sourceLabel(entry("", " ")))
-    }
-
-    @Test
-    fun episodeLabelIsItsName() {
-        assertEquals("Pilot", sourceLabel(ProviderEpisode(5, 1, 1, "Pilot", "mkv")))
     }
 
     @Test

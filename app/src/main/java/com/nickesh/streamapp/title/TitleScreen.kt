@@ -119,7 +119,8 @@ fun TitleScreen(
             vm.episodeUrl(episode),
             "${summary.title} · S${episode.season} E${episode.number}",
             episodeResume(summary, episode),
-            vm.episodeSources(episode),
+            // Looked up only when asked for: the page loads one copy's episodes.
+            emptyList(),
         )
     }
 
