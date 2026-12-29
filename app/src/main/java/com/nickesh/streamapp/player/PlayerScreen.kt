@@ -12,6 +12,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -64,6 +65,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.text.TextOutput
 import androidx.media3.exoplayer.text.TextRenderer
 import androidx.media3.ui.PlayerView
+import com.nickesh.streamapp.R
 import com.nickesh.streamapp.config.Config
 import com.nickesh.streamapp.data.ResumeItem
 import com.nickesh.streamapp.data.ResumeStore
@@ -92,7 +94,8 @@ private val wyzie by lazy { WyzieClient(OkHttpClient()) }
 /**
  * A stand-in player with Media3's own controls. [url] carries the provider password. With a
  * [resume] item, playback starts where it was left and the place is saved as it goes. With one and
- * a Wyzie key, the controls also get a subtitles button. A [live] stream gets no seek controls.
+ * a Wyzie key, the controls also get a subtitles button, and with more than one source a
+ * button to change between them in place. A [live] stream gets no seek controls.
  */
 @kotlin.OptIn(ExperimentalComposeUiApi::class)
 @OptIn(UnstableApi::class)
@@ -104,6 +107,10 @@ fun PlayerScreen(
     store: ResumeStore,
     onExit: () -> Unit,
     live: Boolean = false,
+    /** The copies of what is playing, [url] among them. */
+    sources: List<PlayerSource> = emptyList(),
+    /** Asked for the copies when [sources] is empty, while playback gets going. */
+    sourceLoader: (suspend () -> List<PlayerSource>)? = null,
 ) {
     val context = LocalContext.current
     val player = remember(url) {
@@ -136,11 +143,16 @@ fun PlayerScreen(
                 prepare()
             }
     }
+    val switchGuard = remember(url) { SwitchGuard() }
     // Written on this thread: the file is small, and Home must find it written when it comes back.
     fun save(): ResumeItem? {
         if (resume == null) return null
         // An idle player failed or never started, and its position says nothing.
         if (player.playbackState == Player.STATE_IDLE) return null
+        // What is stored still stands, and is what the TV's row should show.
+        if (switchGuard.holdsBack(player.currentPosition, player.duration)) {
+            return store.find(resume.key)
+        }
         return progressToSave(
             resume,
             store.find(resume.key),
@@ -186,6 +198,19 @@ fun PlayerScreen(
     // The one added to the stream, kept while subtitles are off so it need not be reopened.
     var added by remember(url) { mutableStateOf<Subtitle?>(null) }
     var subtitlesOn by remember(url) { mutableStateOf(false) }
+    // Moves with each switch of source. The player is not rebuilt for it.
+    var currentUrl by remember(url) { mutableStateOf(url) }
+    var sourcesShown by remember { mutableStateOf(false) }
+    var resolvedSources by remember(url) { mutableStateOf(sources) }
+    // Cancelled with the screen, so leaving the player drops the lookup.
+    LaunchedEffect(url) {
+        if (sources.isEmpty() && sourceLoader != null) resolvedSources = withPlaying(sourceLoader(), url)
+    }
+    // Added once there is a choice, which may be after the controls are made.
+    val hasChoice = shouldShowSourcesButton(resolvedSources)
+    LaunchedEffect(playerView, hasChoice) {
+        if (hasChoice) playerView?.addSourcesButton { sourcesShown = true }
+    }
 
     fun openPicker() {
         val item = subtitlesFor ?: return
@@ -212,11 +237,23 @@ fun PlayerScreen(
         } else {
             // Saved first: the length is unknown again until the stream has been reopened.
             save()
-            player.addSubtitle(url, subtitle)
+            player.addSubtitle(currentUrl, subtitle)
             added = subtitle
         }
         subtitlesOn = subtitle != null
         pickerShown = false
+    }
+    fun switchTo(source: PlayerSource) {
+        sourcesShown = false
+        if (!isSwitch(currentUrl, source)) return
+        // Saved first, as with a subtitle.
+        save()
+        val position = switchGuard.switching(player.currentPosition, player.duration)
+        // One that is off is not carried over, so picking it again has to add it afresh.
+        added = added.takeIf { subtitlesOn }
+        added?.let { player.addSubtitle(source.url, it, position) }
+            ?: player.switchStream(source.url, position)
+        currentUrl = source.url
     }
 
     var controlsShown by remember { mutableStateOf(false) }
@@ -262,14 +299,7 @@ fun PlayerScreen(
             )
         }
         if (pickerShown) {
-            // Composed after the screen's own handler, so it wins.
-            BackHandler { pickerShown = false }
-            DisposableEffect(Unit) {
-                // Both posted. PlayerView shows its controls again after any key it has handled,
-                // the CC press included, and removing the panel takes focus away from the player.
-                playerView?.let { it.post(it::hideController) }
-                onDispose { playerView?.let { it.post { it.requestFocus() } } }
-            }
+            OverControls(playerView, onBack = { pickerShown = false })
             SubtitlePicker(
                 found = found,
                 picked = added.takeIf { subtitlesOn },
@@ -277,6 +307,28 @@ fun PlayerScreen(
                 modifier = Modifier.align(Alignment.CenterEnd),
             )
         }
+        if (sourcesShown) {
+            OverControls(playerView, onBack = { sourcesShown = false })
+            SourcePicker(
+                sources = resolvedSources,
+                currentUrl = currentUrl,
+                onPick = ::switchTo,
+                modifier = Modifier.align(Alignment.CenterEnd),
+            )
+        }
+    }
+}
+
+/** While a panel is up: Back closes it, and the player's controls are out of the way. */
+@Composable
+private fun OverControls(playerView: PlayerView?, onBack: () -> Unit) {
+    // Composed after the screen's own handler, so it wins.
+    BackHandler(onBack = onBack)
+    DisposableEffect(Unit) {
+        // Both posted. PlayerView shows its controls again after any key it has handled, the
+        // button press included, and removing the panel takes focus away from the player.
+        playerView?.let { it.post(it::hideController) }
+        onDispose { playerView?.let { it.post { it.requestFocus() } } }
     }
 }
 
@@ -288,8 +340,6 @@ internal fun forPicker(found: List<Subtitle>, preferred: String): List<Subtitle>
     )
 
 /** The languages found, and Off. Focus stays inside until it is closed. */
-@OptIn(UnstableApi::class)
-@kotlin.OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun SubtitlePicker(
     found: List<Subtitle>?,
@@ -308,18 +358,7 @@ private fun SubtitlePicker(
         list.scrollToItem((selected - 1).coerceAtLeast(0))
         focus.requestFocus()
     }
-    Column(
-        modifier
-            .fillMaxHeight()
-            .padding(end = Tokens.SafeH, top = Tokens.SafeV, bottom = Tokens.SafeV)
-            .width(520.dp)
-            // Stronger than plain glass: moving picture is behind it.
-            .background(Tokens.GlassFillStrong, RoundedCornerShape(Tokens.PanelRadius))
-            .glass(RoundedCornerShape(Tokens.PanelRadius))
-            .padding(32.dp)
-            .focusProperties { exit = { FocusRequester.Cancel } }
-            .focusGroup(),
-    ) {
+    PickerPanel(modifier) {
         Text("Subtitles", color = Tokens.Text, fontSize = 32.sp, fontWeight = FontWeight.SemiBold)
         Text(
             when {
@@ -335,25 +374,87 @@ private fun SubtitlePicker(
             val rows = listOf<Subtitle?>(null) + found.orEmpty()
             items(rows.size) { index ->
                 val subtitle = rows[index]
-                val shape = RoundedCornerShape(12.dp)
-                Box(
-                    Modifier
-                        // Room for the focused row to grow without being clipped.
-                        .padding(horizontal = 20.dp, vertical = 4.dp)
-                        .fillMaxWidth()
-                        .then(if (index == selected) Modifier.focusRequester(focus) else Modifier)
-                        .tvFocusable(shape, shadow = false) { onPick(subtitle) }
-                        .glass(shape)
-                        .padding(horizontal = 24.dp, vertical = 14.dp),
-                ) {
-                    Text(
-                        (subtitle?.display ?: "Off") + if (subtitle == picked) "  ✓" else "",
-                        color = Tokens.Text,
-                        fontSize = 26.sp,
-                    )
-                }
+                PickerRow(
+                    (subtitle?.display ?: "Off") + if (subtitle == picked) "  ✓" else "",
+                    focus = focus.takeIf { index == selected },
+                    onClick = { onPick(subtitle) },
+                )
             }
         }
+    }
+}
+
+/** Every copy of the title, the one playing ticked. Focus stays inside until it is closed. */
+@Composable
+private fun SourcePicker(
+    sources: List<PlayerSource>,
+    currentUrl: String,
+    onPick: (PlayerSource) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val focus = remember { FocusRequester() }
+    val playing = currentSourceIndex(sources, currentUrl)
+    val selected = playing.coerceAtLeast(0)
+    val list = rememberLazyListState()
+    LaunchedEffect(Unit) {
+        list.scrollToItem((selected - 1).coerceAtLeast(0))
+        focus.requestFocus()
+    }
+    PickerPanel(modifier) {
+        Text(
+            "Sources",
+            Modifier.padding(bottom = 16.dp),
+            color = Tokens.Text,
+            fontSize = 32.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(sources.size) { index ->
+                val source = sources[index]
+                PickerRow(
+                    source.label + if (index == playing) "  ✓" else "",
+                    focus = focus.takeIf { index == selected },
+                    onClick = { onPick(source) },
+                )
+            }
+        }
+    }
+}
+
+/** The glass panel down the side of the picture. */
+@kotlin.OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun PickerPanel(modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier
+            .fillMaxHeight()
+            .padding(end = Tokens.SafeH, top = Tokens.SafeV, bottom = Tokens.SafeV)
+            .width(520.dp)
+            // Stronger than plain glass: moving picture is behind it.
+            .background(Tokens.GlassFillStrong, RoundedCornerShape(Tokens.PanelRadius))
+            .glass(RoundedCornerShape(Tokens.PanelRadius))
+            .padding(32.dp)
+            .focusProperties { exit = { FocusRequester.Cancel } }
+            .focusGroup(),
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun PickerRow(text: String, focus: FocusRequester?, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        Modifier
+            // Room for the focused row to grow without being clipped.
+            .padding(horizontal = 20.dp, vertical = 4.dp)
+            .fillMaxWidth()
+            .then(focus?.let { Modifier.focusRequester(it) } ?: Modifier)
+            .tvFocusable(shape, shadow = false, onClick = onClick)
+            .glass(shape)
+            .padding(horizontal = 24.dp, vertical = 14.dp),
+    ) {
+        Text(text, color = Tokens.Text, fontSize = 26.sp)
     }
 }
 
@@ -377,19 +478,24 @@ private fun subtitleRenderers(context: Context) = object : DefaultRenderersFacto
 
 /** Reopens the stream at the same place with [subtitle] beside it, and shows it. */
 @OptIn(UnstableApi::class)
-private fun Player.addSubtitle(url: String, subtitle: Subtitle) {
+private fun Player.addSubtitle(url: String, subtitle: Subtitle, position: Long = currentPosition) {
     val track = MediaItem.SubtitleConfiguration.Builder(subtitle.url.toUri())
         .setId(SUBTITLE_ID)
-        .setMimeType(MimeTypes.TEXT_VTT)
+        .setMimeType(subtitleMimeType(subtitle.format, subtitle.url))
         .setLanguage(subtitle.language.ifEmpty { null })
         .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
         .build()
-    val position = currentPosition
     setSubtitlesEnabled(true)
     setMediaItem(
         MediaItem.Builder().setUri(url).setSubtitleConfigurations(listOf(track)).build(),
         position,
     )
+    prepare()
+}
+
+/** Reopens at [position] from another copy of the title. */
+private fun Player.switchStream(url: String, position: Long) {
+    setMediaItem(MediaItem.fromUri(url), position)
     prepare()
 }
 
@@ -429,6 +535,18 @@ private fun PlayerView.addSubtitlesButton(onClick: () -> Unit) {
     val bar = findViewById<ViewGroup>(androidx.media3.ui.R.id.exo_basic_controls) ?: return
     val button = ImageButton(context, null, 0, androidx.media3.ui.R.style.ExoStyledControls_Button_Bottom_CC)
     button.contentDescription = "Subtitles"
+    button.setOnClickListener { onClick() }
+    bar.addView(button, 0)
+}
+
+/** Opens the list of the title's copies, from among the controls' own buttons. */
+@OptIn(UnstableApi::class)
+private fun PlayerView.addSourcesButton(onClick: () -> Unit) {
+    val bar = findViewById<ViewGroup>(androidx.media3.ui.R.id.exo_basic_controls) ?: return
+    // The CC style for its size and focus look, with an icon of its own.
+    val button = ImageButton(context, null, 0, androidx.media3.ui.R.style.ExoStyledControls_Button_Bottom_CC)
+    button.setImageResource(R.drawable.ic_sources)
+    button.contentDescription = "Sources"
     button.setOnClickListener { onClick() }
     bar.addView(button, 0)
 }

@@ -4,6 +4,7 @@ import com.nickesh.streamapp.data.Kind
 import com.nickesh.streamapp.data.PlayableTitle
 import com.nickesh.streamapp.data.ResumeItem
 import com.nickesh.streamapp.home.MenuItem
+import com.nickesh.streamapp.player.PlayerSource
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,7 +35,18 @@ sealed interface Screen {
         val live: Boolean = false,
         /** Set for a player opened by a link, so that each is a new one; 0 otherwise. */
         val request: Int = 0,
+        /** The copies of what is playing, to switch between; empty when there is no choice. */
+        val sources: List<PlayerSource> = emptyList(),
+        /** Finds the copies once the player is up, when [sources] was not known beforehand. */
+        val sourceLoader: (suspend () -> List<PlayerSource>)? = null,
     ) : Screen {
+        // Each press makes a new loader, which must not make it a different player to push.
+        override fun equals(other: Any?) = other is Player && other.url == url &&
+            other.label == label && other.resume == resume && other.live == live &&
+            other.request == request && other.sources == sources
+
+        override fun hashCode() = listOf(url, label, resume, live, request, sources).hashCode()
+
         // The url carries the provider password.
         override fun toString() = "Player(label=$label)"
     }
@@ -85,9 +97,24 @@ class Navigator {
      * Plays over Home what a link from outside the app asked for. It is a new player even if the same
      * title is already up: that one was paused when the app was left.
      */
-    fun playFromLink(url: String, label: String, resume: ResumeItem?) {
+    fun playFromLink(
+        url: String,
+        label: String,
+        resume: ResumeItem?,
+        sources: List<PlayerSource> = emptyList(),
+        sourceLoader: (suspend () -> List<PlayerSource>)? = null,
+    ) {
         selectSection(MenuItem.HOME)
-        push(Screen.Player(url, label, resume, request = ++linkRequests))
+        push(
+            Screen.Player(
+                url,
+                label,
+                resume,
+                request = ++linkRequests,
+                sources = sources,
+                sourceLoader = sourceLoader,
+            ),
+        )
     }
 
     fun openGenre(kind: Kind, id: Int, name: String) = push(Screen.Genre(kind, id, name))

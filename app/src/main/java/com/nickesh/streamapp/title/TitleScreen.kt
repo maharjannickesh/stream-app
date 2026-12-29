@@ -63,6 +63,9 @@ import com.nickesh.streamapp.data.ResumeItem
 import com.nickesh.streamapp.data.TitleDetails
 import com.nickesh.streamapp.data.episodeResume
 import com.nickesh.streamapp.data.movieResume
+import com.nickesh.streamapp.player.PlayerSource
+import com.nickesh.streamapp.player.movieSources
+import com.nickesh.streamapp.player.sourceLabel
 import com.nickesh.streamapp.ui.Artwork
 import com.nickesh.streamapp.ui.NO_DESCRIPTION
 import com.nickesh.streamapp.ui.PillButton
@@ -89,7 +92,7 @@ private val CardShape = RoundedCornerShape(Tokens.CardRadius)
 @Composable
 fun TitleScreen(
     vm: TitleViewModel,
-    onPlay: (url: String, label: String, resume: ResumeItem) -> Unit,
+    onPlay: (url: String, label: String, resume: ResumeItem, sources: List<PlayerSource>) -> Unit,
     onTrailer: (youtubeKey: String) -> Unit,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -105,13 +108,20 @@ fun TitleScreen(
     val failed = isSeries && state.episodes == Episodes.Failed
 
     val playMovie = { source: ProviderEntry ->
-        onPlay(vm.movieUrl(source), summary.title, movieResume(summary, source))
+        onPlay(
+            vm.movieUrl(source),
+            summary.title,
+            movieResume(summary, source),
+            movieSources(vm.title, vm.movieUrl),
+        )
     }
     val playEpisode = { episode: ProviderEpisode ->
         onPlay(
             vm.episodeUrl(episode),
             "${summary.title} · S${episode.season} E${episode.number}",
             episodeResume(summary, episode),
+            // Looked up only when asked for: the page loads one copy's episodes.
+            emptyList(),
         )
     }
 
@@ -410,8 +420,7 @@ private fun OtherSources(sources: List<ProviderEntry>, onPlay: (ProviderEntry) -
                             .padding(horizontal = 26.dp, vertical = 12.dp),
                     ) {
                         Text(
-                            listOfNotNull(source.quality, source.language).joinToString(" ")
-                                .ifEmpty { source.rawName },
+                            sourceLabel(source),
                             Modifier.widthIn(max = 420.dp),
                             color = Tokens.Text,
                             fontSize = 24.sp,
