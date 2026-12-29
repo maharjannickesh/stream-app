@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.util.logging.Logger
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -15,13 +17,24 @@ sealed interface Loaded<out T> {
     data class Ready<T>(val value: T) : Loaded<T>
 }
 
-/** One thing to load for a page, kept so that coming back from the player does not load it again. */
+/**
+ * One thing to load for a page, kept so that coming back from the player does not load it again. It
+ * is loaded again when the adult gate changes, as what [load] gives depends on it.
+ */
 class LiveLoadViewModel<T>(private val load: suspend () -> T) : ViewModel() {
     private val _state = MutableStateFlow<Loaded<T>>(Loaded.Loading)
     val state: StateFlow<Loaded<T>> = _state.asStateFlow()
 
+    private var job: Job? = null
+
     init {
         fetch()
+        onGateChange { unlocked ->
+            job?.cancel()
+            // What was revealed must not stay up while the reload runs.
+            if (!unlocked) _state.value = Loaded.Loading
+            fetch()
+        }
     }
 
     fun retry() {
@@ -31,8 +44,8 @@ class LiveLoadViewModel<T>(private val load: suspend () -> T) : ViewModel() {
     }
 
     private fun fetch() {
-        viewModelScope.launch {
-            _state.value = try {
+        job = viewModelScope.launch {
+            val loaded = try {
                 Loaded.Ready(load())
             } catch (e: CancellationException) {
                 throw e
@@ -42,6 +55,9 @@ class LiveLoadViewModel<T>(private val load: suspend () -> T) : ViewModel() {
                     .warning("Load failed: ${e::class.simpleName}")
                 Loaded.Failed
             }
+            // A load replaced while it could not be interrupted says nothing.
+            ensureActive()
+            _state.value = loaded
         }
     }
 }

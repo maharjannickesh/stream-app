@@ -43,6 +43,8 @@ enum class Scope { REGIONS, ALL }
  * The Live TV section. [regions] gives the user's chosen ones; none chosen means the defaults.
  * Every call throws if the categories cannot be loaded. A category whose channels cannot be loaded
  * is left out, except by [channelsByCategory], which throws so a pager can tell that from the end.
+ * Until [AdultGate] is opened, adult-named categories and channels are left out of every answer,
+ * though not out of what is cached, so opening it asks the provider for nothing already had.
  */
 class LiveRepository(
     private val catalog: LiveCatalog,
@@ -51,7 +53,7 @@ class LiveRepository(
     private val regions: () -> List<String>,
 ) {
     private val searchLock = Mutex()
-    private val searchIndexes = mutableMapOf<Any, List<Channel>>()
+    private val searchIndexes = mutableMapOf<Any, SearchIndex>()
     // The count of invalidations when the indexes were last emptied.
     private var indexedAt = LiveCatalog.invalidations
 
@@ -81,8 +83,9 @@ class LiveRepository(
      */
     suspend fun refreshLanding(): Pair<List<ContentSection>, List<Region>> {
         val chosen = selected()
-        val categories = catalog.refreshCategories().withoutSeparators()
-        if (categories.isEmpty()) throw IOException("Live categories failed to load")
+        val listed = catalog.refreshCategories().withoutSeparators()
+        if (listed.isEmpty()) throw IOException("Live categories failed to load")
+        val categories = listed.allowedCategories()
         val fetched = AtomicInteger()
         val failed = AtomicInteger()
         val sections = sectionsOf(categories, chosen) { id ->
@@ -132,6 +135,7 @@ class LiveRepository(
         val categories = categories()
         val wanted = categories.filter { it.region() == region }
         val loaded = load(wanted, categories.regionIds())
+            .map { (category, channels) -> category to channels.allowed() }
         val groups = loaded.groupBy(
             { (category, _) ->
                 LiveNaming.clean(LiveNaming.region(category.rawName).second).ifEmpty { "Other" }
@@ -153,7 +157,8 @@ class LiveRepository(
         page: Int,
         pageSize: Int,
     ): Pair<List<Channel>, Boolean> {
-        val all = catalog.channels(categoryId).shown(categories().regionIds())
+        if (categoryId in hiddenCategoryIds()) return emptyList<Channel>() to false
+        val all = catalog.channels(categoryId).shown(categories().regionIds()).allowed()
         val from = (page - 1) * pageSize
         return all.drop(from).take(pageSize) to (from + pageSize < all.size)
     }
@@ -161,15 +166,20 @@ class LiveRepository(
     /**
      * Every channel of one kind of content in the chosen regions, [pageSize] at a time, loading
      * categories only as a page needs them. The pager keeps its own place, so it is for one reader
-     * asking in order, and the page number it is given is not used. A category that fails is tried
-     * again later; a call with nothing but failures to give throws.
+     * asking in order: page 1 starts it over, and later numbers are not used. A category that fails
+     * is tried again later; a call with nothing but failures to give throws.
      */
     fun sectionPager(type: String, pageSize: Int): suspend (Int) -> Pair<List<Channel>, Boolean> {
         var waiting: ArrayDeque<LiveCategory>? = null
         var regionIds = emptyMap<String, String>()
         val ready = ArrayDeque<Channel>()
         val seen = HashSet<Int>()
-        return {
+        return { number ->
+            if (number <= 1) {
+                waiting = null
+                ready.clear()
+                seen.clear()
+            }
             val queue = waiting ?: categories().let { all ->
                 regionIds = all.regionIds()
                 val order = selected()
@@ -185,7 +195,7 @@ class LiveRepository(
                 val batch = queue.take(minOf(PARALLEL_FETCHES, queue.size - failures))
                 val results = coroutineScope {
                     batch.map { category ->
-                        async { attempt { catalog.channels(category.id).shown(regionIds) } }
+                        async { attempt { catalog.channels(category.id).shown(regionIds).allowed() } }
                     }.awaitAll()
                 }
                 batch.zip(results).forEach { (category, channels) ->
@@ -217,18 +227,28 @@ class LiveRepository(
         }
         val chosen = selected()
         val key: Any = if (scope == Scope.ALL) Scope.ALL else chosen.toSet()
-        searchIndexes[key]?.let { return@withLock it }
-        val categories = categories()
+        val index = searchIndexes[key] ?: buildIndex(scope, chosen, key)
+        if (AdultGate.unlocked.value) {
+            index.everything
+        } else {
+            withContext(Dispatchers.Default) { index.allowed }
+        }
+    }
+
+    /** Built of everything, hidden or not, so that the gate can change without asking again. */
+    private suspend fun buildIndex(scope: Scope, chosen: List<String>, key: Any): SearchIndex {
+        val categories = listedCategories()
         val regionIds = categories.regionIds()
-        if (scope == Scope.ALL) {
+        val hidden = categories.adultIds()
+        return if (scope == Scope.ALL) {
             val streams = client.liveStreams()
-            withContext(Dispatchers.Default) { streams.shown(regionIds) }
-                .also { searchIndexes[key] = it }
+            val everything = withContext(Dispatchers.Default) { streams.shown(regionIds) }
+            SearchIndex(everything, hidden).also { searchIndexes[key] = it }
         } else {
             val wanted = categories.inRegions(chosen)
             val fallbacks = catalog.fallbacks
             val loaded = load(wanted, regionIds)
-            loaded.flatMap { it.second }.distinctBy { it.streamId }
+            SearchIndex(loaded.flatMap { it.second }.distinctBy { it.streamId }, hidden)
                 // A partial or old index is used but not kept, so the next search tries again.
                 .also {
                     if (loaded.size == wanted.size && catalog.fallbacks == fallbacks) {
@@ -253,7 +273,29 @@ class LiveRepository(
         }
     }
 
-    private suspend fun categories(): List<LiveCategory> = catalog.categories().withoutSeparators()
+    /** The categories whose channels are to be kept out of sight: none once the gate is open. */
+    suspend fun hiddenCategoryIds(): Set<String> =
+        if (AdultGate.unlocked.value) emptySet() else listedCategories().adultIds()
+
+    private suspend fun categories(): List<LiveCategory> = listedCategories().allowedCategories()
+
+    /** Hidden ones too. */
+    private suspend fun listedCategories(): List<LiveCategory> =
+        catalog.categories().withoutSeparators()
+
+    // Off the caller's thread, as these can be thousands of names and the caller is often the main one.
+    private suspend fun List<LiveCategory>.allowedCategories(): List<LiveCategory> =
+        if (AdultGate.unlocked.value) this
+        else withContext(Dispatchers.Default) { filterNot { AdultFilter.isAdult(it.rawName) } }
+
+    private suspend fun List<LiveCategory>.adultIds(): Set<String> =
+        withContext(Dispatchers.Default) {
+            filter { AdultFilter.isAdult(it.rawName) }.mapTo(HashSet()) { it.id }
+        }
+
+    private suspend fun List<Channel>.allowed(): List<Channel> =
+        if (AdultGate.unlocked.value) this
+        else withContext(Dispatchers.Default) { filterNot { AdultFilter.isAdult(it.name) } }
 
     private fun List<LiveCategory>.withoutSeparators(): List<LiveCategory> =
         filterNot { LiveNaming.isSeparator(it.rawName) }
@@ -299,7 +341,8 @@ class LiveRepository(
         val found = LinkedHashMap<Int, Channel>()
         for (category in turns) {
             if (found.size >= SECTION_LIMIT) break
-            val channels = attempt { channelsOf(category.id).shown(regionIds) } ?: continue
+            val channels = attempt { channelsOf(category.id).shown(regionIds).allowed() }
+                ?: continue
             channels.filterNot { it.streamId in found }
                 .take(minOf(SECTION_PER_CATEGORY, SECTION_LIMIT - found.size))
                 .forEach { found[it.streamId] = it }
@@ -326,6 +369,13 @@ class LiveRepository(
             throw IOException("Live channels failed to load")
         }
         return loaded
+    }
+
+    private class SearchIndex(val everything: List<Channel>, hidden: Set<String>) {
+        // Worked out once, on first need: it is tens of thousands of names to go through.
+        val allowed by lazy {
+            everything.filterNot { it.categoryId in hidden || AdultFilter.isAdult(it.name) }
+        }
     }
 
     /** Null if [block] failed in any way. Cancellation is not a failure and passes through. */

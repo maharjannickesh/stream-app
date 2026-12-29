@@ -44,7 +44,7 @@ data class LiveSearchState(
 /**
  * The first [MAX_RESULTS] channels whose name holds the typed text, out of [index] for the chosen
  * scope. No finished index is kept here: each search asks again, and [index] is what keeps a
- * complete one and tries a partial one again.
+ * complete one and tries a partial one again. The search is run again when the adult gate changes.
  */
 class LiveSearchViewModel(
     private val index: suspend (Scope) -> List<Channel>,
@@ -65,6 +65,16 @@ class LiveSearchViewModel(
     // that typing does not restart one.
     private val loading = mutableMapOf<Scope, Deferred<List<Channel>?>>()
     private var job: Job? = null
+
+    init {
+        onGateChange {
+            job?.cancel()
+            // A load under way may answer as things were before.
+            loading.clear()
+            _state.update { it.copy(channels = emptyList()) }
+            search()
+        }
+    }
 
     fun onQuery(q: String) {
         AdultFilter.matchPhrase(q)?.let { toggle ->

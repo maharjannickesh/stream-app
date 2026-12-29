@@ -503,6 +503,7 @@ class MainActivity : ComponentActivity() {
                 isCached = repo::hasCache,
                 invalidationMark = repo::invalidationMark,
                 invalidate = repo::invalidateChannels,
+                hiddenCategories = repo::hiddenCategoryIds,
                 reduceMotion = {
                     Settings.Global.getFloat(
                         resolver,

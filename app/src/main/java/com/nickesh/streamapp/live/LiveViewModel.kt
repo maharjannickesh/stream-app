@@ -2,6 +2,8 @@ package com.nickesh.streamapp.live
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nickesh.streamapp.data.AdultFilter
+import com.nickesh.streamapp.data.AdultGate
 import com.nickesh.streamapp.data.Channel
 import com.nickesh.streamapp.data.ContentSection
 import com.nickesh.streamapp.data.NowPlaying
@@ -43,7 +45,8 @@ sealed interface LiveLoad {
  * The Live TV landing: what [load] found, which channel the hero is showing, and what is on it. A
  * landing shown from the cache is brought up to date behind it with [refreshHome]. The guide and
  * artwork are asked for the focused channel only. Favorites and recents block on disk, so they are
- * only touched on [io].
+ * only touched on [io]. The landing is loaded again when the adult gate changes, and while it is
+ * shut adult-named channels and those of [hiddenCategories] are left off the saved rails.
  */
 class LiveViewModel(
     private val load: suspend () -> LiveHome,
@@ -65,6 +68,8 @@ class LiveViewModel(
     private val invalidationMark: () -> Long = { 0L },
     /** Makes the pages under the landing fetch again the channels cached before a moment. */
     private val invalidate: suspend (Long) -> Unit = {},
+    /** Categories whose channels are not to be shown just now. */
+    private val hiddenCategories: suspend () -> Set<String> = { emptySet() },
 ) : ViewModel() {
     private val _state = MutableStateFlow<LiveLoad>(LiveLoad.Loading)
     val state: StateFlow<LiveLoad> = _state.asStateFlow()
@@ -112,6 +117,7 @@ class LiveViewModel(
     init {
         fetch()
         updateShelves {}
+        onGateChange(::reload)
     }
 
     fun onFocus(ch: Channel?) {
@@ -196,8 +202,11 @@ class LiveViewModel(
             try {
                 shelfLock.withLock {
                     withContext(io) { change() }
-                    _favorites.value = withContext(io) { loadFavorites() }
-                    _recents.value = withContext(io) { loadRecents() }
+                    val favorites = withContext(io) { loadFavorites() }
+                    val recents = withContext(io) { loadRecents() }
+                    val hidden = attempt("Hidden categories") { hiddenCategories() }.orEmpty()
+                    _favorites.value = favorites.allowed(hidden)
+                    _recents.value = recents.allowed(hidden)
                 }
                 refreshHeroFavorite()
             } catch (e: CancellationException) {
@@ -226,16 +235,39 @@ class LiveViewModel(
         }
     }
 
-    private fun fetch() {
+    private fun List<SavedChannel>.allowed(hidden: Set<String> = emptySet()): List<SavedChannel> =
+        if (AdultGate.unlocked.value) this
+        else filterNot { it.categoryId in hidden || AdultFilter.isAdult(it.name) }
+
+    /** Shows the landing as the gate now has it, from what is cached. */
+    private fun reload(unlocked: Boolean) {
+        loadJob?.cancel()
+        refreshJob?.cancel()
+        if (!unlocked) {
+            // At once: nothing revealed stays up while the reload runs.
+            _state.value = LiveLoad.Loading
+            onFocus(null)
+            _favorites.value = _favorites.value.allowed()
+            _recents.value = _recents.value.allowed()
+        }
+        updateShelves {}
+        fetch(revalidateCached = false)
+        // One the user asked for still has to report.
+        if (reportRefresh) startRefresh()
+    }
+
+    private fun fetch(revalidateCached: Boolean = true) {
         loadJob = viewModelScope.launch {
             val cached = attempt("Cache check") { withContext(io) { isCached() } } == true
             val home = attempt("Load") { load() }
+            // Replaced while it could not be interrupted.
+            ensureActive()
             if (home == null || home.isEmpty()) {
                 _state.value = LiveLoad.Failed
             } else {
                 _state.value = LiveLoad.Ready(home)
                 // A landing that was just fetched needs no second look.
-                if (cached) startRefresh()
+                if (cached && revalidateCached) startRefresh()
             }
         }
     }

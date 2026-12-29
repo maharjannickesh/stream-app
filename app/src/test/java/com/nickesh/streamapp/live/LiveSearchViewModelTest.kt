@@ -352,4 +352,20 @@ class LiveSearchViewModelTest {
         assertTrue(asked.isEmpty())
         assertEquals(listOf(GATE_CONFIRMATION, GATE_CONFIRMATION), notices)
     }
+
+    @Test
+    fun aGateChangeSearchesAgain() = runTest(dispatcher) {
+        val vm = viewModel { if (AdultGate.unlocked.value) all else mine }
+        vm.onQuery("sky")
+        advanceUntilIdle()
+
+        AdultGate.reveal()
+        advanceUntilIdle()
+        assertEquals(listOf(1, 3, 4), vm.ids)
+
+        AdultGate.hide()
+        advanceUntilIdle()
+        assertEquals(listOf(1, 3), vm.ids)
+        assertEquals("sky", vm.state.value.query)
+    }
 }

@@ -82,7 +82,10 @@ class LiveRepositoryTest {
     }
 
     @After
-    fun tearDown() = server.shutdown()
+    fun tearDown() {
+        AdultGate.hide()
+        server.shutdown()
+    }
 
     private fun row(categoryId: String, channel: Pair<Int, String>) =
         """{"stream_id":${channel.first},"name":"${channel.second}","category_id":"$categoryId"}"""
@@ -564,5 +567,146 @@ class LiveRepositoryTest {
 
         assertEquals(listOf(300), repo.contentSections().flatMap { it.channels }.ids())
         assertEquals(emptyList<String>(), requests.toList())
+    }
+
+    /** Clean and adult names, both of categories and of channels. */
+    private fun mixed() {
+        category("1", "US| SPORTS", 100 to "US SPORT", 101 to "US: PLAYBOY TV")
+        category("2", "US| ADULT", 200 to "US CHANNEL 2")
+        category("3", "US| NEWS", 300 to "US XXX")
+        category("4", "DE| XXX", 400 to "DE CHANNEL 4")
+        category("5", "UK| FOR ADULT", 500 to "UK CHANNEL 5")
+        category("6", "UK| SPORTS", 600 to "UK SPORT")
+    }
+
+    private fun sectionIds(sections: List<ContentSection>) =
+        sections.associate { it.type to it.channels.ids().sorted() }
+
+    @Test
+    fun `hidden adult categories are not counted and a region of only them is gone`() = runTest {
+        mixed()
+
+        val locked = repo.regions()
+        assertEquals(listOf("US" to 2, "UK" to 1), locked.map { it.code to it.categoryCount })
+        // Europe has only the UK left, and Germany's continent count goes with it.
+        assertEquals(
+            listOf(Continent.AMERICAS to 1, Continent.EUROPE to 1),
+            groupByContinent(locked).map { it.first to it.second.size },
+        )
+
+        AdultGate.reveal()
+        val open = repo.regions()
+        assertEquals(
+            listOf("US" to 3, "UK" to 2, "DE" to 1),
+            open.map { it.code to it.categoryCount },
+        )
+        assertEquals(2, groupByContinent(open).single { it.first == Continent.EUROPE }.second.size)
+        assertEquals(listOf("categories"), requests.toList())
+    }
+
+    @Test
+    fun `a continent with only adult regions is gone while hidden`() = runTest {
+        category("1", "US| SPORTS", 100 to "US SPORT")
+        category("2", "DE| XXX", 200 to "DE CHANNEL")
+
+        assertEquals(listOf(Continent.AMERICAS), groupByContinent(repo.regions()).map { it.first })
+    }
+
+    @Test
+    fun `content sections hide adult channels and emptied sections until revealed`() = runTest {
+        mixed()
+
+        assertEquals(mapOf("Sports" to listOf(100, 600)), sectionIds(repo.contentSections()))
+        assertTrue(requests.none { it in listOf("2", "5") })
+
+        AdultGate.reveal()
+        val open = sectionIds(repo.contentSections())
+        assertEquals(listOf(100, 101, 600), open["Sports"])
+        assertEquals(listOf(300), open["News"])
+        assertEquals(setOf(100, 101, 200, 300, 500, 600), open.values.flatten().toSet())
+
+        AdultGate.hide()
+        requests.clear()
+        assertEquals(mapOf("Sports" to listOf(100, 600)), sectionIds(repo.contentSections()))
+        assertEquals(emptyList<String>(), requests.toList())
+    }
+
+    @Test
+    fun `a refreshed landing hides adult content`() = runTest {
+        mixed()
+
+        val (sections, regions) = repo.refreshLanding()
+
+        assertEquals(mapOf("Sports" to listOf(100, 600)), sectionIds(sections))
+        assertEquals(listOf("US", "UK"), regions.map { it.code })
+    }
+
+    @Test
+    fun `the search index is filtered both ways without asking again`() = runTest {
+        mixed()
+
+        for (scope in Scope.entries) {
+            val hidden = setOf(100, 600)
+            AdultGate.hide()
+            assertEquals(hidden, repo.searchIndex(scope).ids().toSet())
+            requests.clear()
+
+            AdultGate.reveal()
+            val all = repo.searchIndex(scope).ids().toSet()
+            assertTrue(all.containsAll(setOf(100, 101, 200, 300, 500, 600)))
+            assertEquals(scope == Scope.ALL, 400 in all)
+            AdultGate.hide()
+            assertEquals(hidden, repo.searchIndex(scope).ids().toSet())
+            assertEquals(emptyList<String>(), requests.toList())
+        }
+    }
+
+    @Test
+    fun `a country page hides adult channels and categories until revealed`() = runTest {
+        mixed()
+
+        assertEquals(listOf(100), repo.countryChannels("US").flatMap { it.second }.ids())
+        assertEquals(emptyList<Pair<String, List<Channel>>>(), repo.countryChannels("DE"))
+
+        AdultGate.reveal()
+        assertEquals(
+            listOf(100, 101, 200, 300),
+            repo.countryChannels("US").flatMap { it.second }.ids().sorted(),
+        )
+        assertEquals(listOf(400), repo.countryChannels("DE").flatMap { it.second }.ids())
+    }
+
+    @Test
+    fun `a category page hides adult channels and an adult category is empty`() = runTest {
+        mixed()
+
+        assertEquals(listOf(100), repo.channelsByCategory("1", 1, 10).first.ids())
+        assertEquals(emptyList<Channel>() to false, repo.channelsByCategory("2", 1, 10))
+
+        AdultGate.reveal()
+        assertEquals(listOf(200), repo.channelsByCategory("2", 1, 10).first.ids())
+    }
+
+    @Test
+    fun `a section pager starts over from page one with what is now shown`() = runTest {
+        mixed()
+        val page = repo.sectionPager("Sports", 10)
+        assertEquals(listOf(600, 100), page(1).first.ids().sortedByDescending { it })
+
+        AdultGate.reveal()
+        assertEquals(listOf(100, 101, 600), page(1).first.ids().sorted())
+
+        AdultGate.hide()
+        assertEquals(listOf(100, 600), page(1).first.ids().sorted())
+    }
+
+    @Test
+    fun `the categories to keep off saved rails are the adult ones while hidden`() = runTest {
+        mixed()
+
+        assertEquals(setOf("2", "4", "5"), repo.hiddenCategoryIds())
+
+        AdultGate.reveal()
+        assertEquals(emptySet<String>(), repo.hiddenCategoryIds())
     }
 }

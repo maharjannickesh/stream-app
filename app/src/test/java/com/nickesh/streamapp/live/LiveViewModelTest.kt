@@ -1,6 +1,7 @@
 package com.nickesh.streamapp.live
 
 import androidx.lifecycle.ViewModelStore
+import com.nickesh.streamapp.data.AdultGate
 import com.nickesh.streamapp.data.Channel
 import com.nickesh.streamapp.data.ContentSection
 import com.nickesh.streamapp.data.NowPlaying
@@ -40,7 +41,10 @@ class LiveViewModelTest {
     fun setUp() = Dispatchers.setMain(dispatcher)
 
     @After
-    fun tearDown() = Dispatchers.resetMain()
+    fun tearDown() {
+        AdultGate.hide()
+        Dispatchers.resetMain()
+    }
 
     private val channel = Channel(1, "Sky Sports", null, null, "7", "UK", false)
 
@@ -566,5 +570,92 @@ class LiveViewModelTest {
         vm.refresh()
         runCurrent()
         assertEquals(100L, since)
+    }
+
+    private val adult = Channel(8, "Playboy TV", null, null, "7", "UK", false)
+
+    private fun gatedHome() = if (AdultGate.unlocked.value) homeOf(channel, adult) else home
+
+    @Test
+    fun aGateChangeReloadsTheLandingWithoutRefreshing() = runTest(dispatcher) {
+        val vm = refreshing(cached = true, load = { gatedHome() }, refresh = { gatedHome() })
+        runCurrent()
+        assertEquals(1, refreshes)
+
+        AdultGate.reveal()
+        runCurrent()
+        assertEquals(homeOf(channel, adult), ready(vm))
+        vm.onFocus(adult)
+
+        AdultGate.hide()
+        // Nothing revealed stays up while the reload runs.
+        runCurrent()
+        assertEquals(home, ready(vm))
+        assertNull(vm.focused.value)
+        assertEquals(1, refreshes)
+    }
+
+    @Test
+    fun hidingClearsTheLandingBeforeTheReloadAnswers() = runTest(dispatcher) {
+        val gate = CompletableDeferred<Unit>()
+        AdultGate.reveal()
+        var loaded = 0
+        val vm = refreshing(load = { if (++loaded > 1) gate.await(); gatedHome() })
+        runCurrent()
+
+        AdultGate.hide()
+        runCurrent()
+        assertEquals(LiveLoad.Loading, vm.state.value)
+
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(home, ready(vm))
+    }
+
+    @Test
+    fun aRefreshAskedForStillReportsAfterAGateChange() = runTest(dispatcher) {
+        val gate = CompletableDeferred<Unit>()
+        val vm = refreshing(refresh = { gate.await(); gatedHome() })
+        val seen = outcomes(vm)
+        runCurrent()
+        vm.refresh()
+        runCurrent()
+
+        AdultGate.reveal()
+        runCurrent()
+        gate.complete(Unit)
+        runCurrent()
+
+        assertEquals(listOf(RefreshOutcome.UPDATED), seen)
+        assertFalse(vm.refreshing.value)
+        assertEquals(homeOf(channel, adult), ready(vm))
+    }
+
+    @Test
+    fun savedRailsHideAdultNamesAndCategoriesUntilRevealed() = runTest(dispatcher) {
+        val byName = saved(adult)
+        val byCategory = saved(guided.copy(categoryId = "99"))
+        val clean = saved(other)
+        val stored = listOf(byName, byCategory, clean)
+        val vm = LiveViewModel(
+            load = { home },
+            loadFavorites = { stored },
+            loadRecents = { stored },
+            hiddenCategories = { if (AdultGate.unlocked.value) emptySet() else setOf("99") },
+            io = dispatcher,
+        )
+        runCurrent()
+        assertEquals(listOf(clean), vm.favorites.value)
+        assertEquals(listOf(clean), vm.recents.value)
+
+        AdultGate.reveal()
+        runCurrent()
+        assertEquals(stored, vm.favorites.value)
+        assertEquals(stored, vm.recents.value)
+
+        AdultGate.hide()
+        runCurrent()
+        assertEquals(listOf(clean), vm.favorites.value)
+        assertEquals(listOf(clean), vm.recents.value)
     }
 }

@@ -1,16 +1,19 @@
 package com.nickesh.streamapp.live
 
+import com.nickesh.streamapp.data.AdultGate
 import com.nickesh.streamapp.data.Channel
 import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -27,7 +30,10 @@ class LiveGridViewModelTest {
     fun setUp() = Dispatchers.setMain(dispatcher)
 
     @After
-    fun tearDown() = Dispatchers.resetMain()
+    fun tearDown() {
+        AdultGate.hide()
+        Dispatchers.resetMain()
+    }
 
     private fun channel(id: Int) = Channel(id, "CH $id", null, null, "1", "US", false)
 
@@ -124,6 +130,53 @@ class LiveGridViewModelTest {
         val vm = viewModel { throw CancellationException("gone") }
         runCurrent()
         assertFalse(vm.state.value.failed)
+        assertFalse(vm.state.value.loading)
+    }
+
+    @Test
+    fun aGateChangeStartsAgainFromPageOne() = runTest(dispatcher) {
+        val vm = viewModel {
+            if (AdultGate.unlocked.value) page(1, 9, more = false) else page(1, more = false)
+        }
+        runCurrent()
+
+        AdultGate.reveal()
+        runCurrent()
+        assertEquals(listOf(1, 9), vm.ids)
+
+        AdultGate.hide()
+        runCurrent()
+        assertEquals(listOf(1), vm.ids)
+        assertTrue(vm.state.value.atEnd)
+        assertEquals(listOf(1, 1, 1), asked)
+    }
+
+    @Test
+    fun aPageStillLoadingWhenTheGateChangesIsDropped() = runTest(dispatcher) {
+        val first = CompletableDeferred<Unit>()
+        val second = CompletableDeferred<Unit>()
+        var calls = 0
+        val vm = viewModel {
+            if (++calls == 1) {
+                withContext(NonCancellable) { first.await() }
+                page(9)
+            } else {
+                second.await()
+                page(1)
+            }
+        }
+        runCurrent()
+        AdultGate.reveal()
+        runCurrent()
+        first.complete(Unit)
+        runCurrent()
+        // The old load ending does not say the new one has.
+        assertTrue(vm.state.value.loading)
+        assertTrue(vm.ids.isEmpty())
+
+        second.complete(Unit)
+        runCurrent()
+        assertEquals(listOf(1), vm.ids)
         assertFalse(vm.state.value.loading)
     }
 }
