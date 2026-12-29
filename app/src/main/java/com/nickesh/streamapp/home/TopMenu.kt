@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -25,7 +27,13 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nickesh.streamapp.ui.RingInset
@@ -33,12 +41,14 @@ import com.nickesh.streamapp.ui.onDpad
 import com.nickesh.streamapp.ui.ringedPill
 import com.nickesh.streamapp.ui.theme.Tokens
 
-enum class MenuItem { HOME, SERVICES, LIVE_TV, SEARCH, AI, SETTINGS }
+enum class MenuItem { HOME, MOVIES, SERIES, LIVE_TV, AI, SETTINGS }
 
 /** The room the nav takes at the top of a section page, for laying out what goes under it. */
 val NavHeight = 132.dp
 
 private val ScrimHeight = 170.dp
+
+private val SearchableSections = setOf(MenuItem.MOVIES, MenuItem.SERIES, MenuItem.LIVE_TV)
 
 private fun icon(path: String): ImageVector =
     ImageVector.Builder(
@@ -70,7 +80,8 @@ private val GearIcon = icon(
 
 /**
  * The nav shared by the section pages: the section pills centred, AI and Settings in the right
- * corner, and [active] filled in. [menuFocus] lands on the active pill.
+ * corner, and [active] filled in. [menuFocus] lands on the active pill. A section that can be
+ * searched hangs a Search chip under its pill, between the pill and the page.
  */
 @Composable
 fun TopMenu(
@@ -80,7 +91,9 @@ fun TopMenu(
     onFocused: () -> Unit,
     onDown: () -> Unit,
     modifier: Modifier = Modifier,
+    onSearch: () -> Unit = {},
 ) {
+    val chipFocus = remember { FocusRequester() }
     fun Modifier.landing(item: MenuItem) =
         if (item == active) focusRequester(menuFocus) else this
     // The ring's gap is outside the pill, so it comes off the margins for the pills to sit on them.
@@ -97,8 +110,10 @@ fun TopMenu(
                 Brush.verticalGradient(listOf(Tokens.Background.copy(alpha = 0.6f), Color.Transparent)),
             )
             .onFocusChanged { if (it.hasFocus) onFocused() }
-            .onDpad { key ->
-                when (key) {
+            // Not onDpad: this runs after the pills and the chip have had their say.
+            .onKeyEvent {
+                if (it.type != KeyEventType.KeyDown) return@onKeyEvent false
+                when (it.key) {
                     Key.DirectionDown -> true.also { onDown() }
                     Key.DirectionUp -> true
                     else -> false
@@ -115,22 +130,34 @@ fun TopMenu(
                 // Focus must not escape off either end of the menu.
                 modifier = Modifier.landing(MenuItem.HOME).onDpad { it == Key.DirectionLeft },
             ) { onSelect(MenuItem.HOME) }
-            MenuButton(
-                "Services",
-                current = active == MenuItem.SERVICES,
-                modifier = Modifier.landing(MenuItem.SERVICES),
-            ) { onSelect(MenuItem.SERVICES) }
-            MenuButton(
-                "Live TV",
-                current = active == MenuItem.LIVE_TV,
-                modifier = Modifier.landing(MenuItem.LIVE_TV),
-            ) { onSelect(MenuItem.LIVE_TV) }
-            MenuButton(
-                "Search",
-                current = active == MenuItem.SEARCH,
-                modifier = Modifier.landing(MenuItem.SEARCH),
-                icon = SearchIcon,
-            ) { onSelect(MenuItem.SEARCH) }
+            listOf(
+                MenuItem.MOVIES to "Movies",
+                MenuItem.SERIES to "Series",
+                MenuItem.LIVE_TV to "Live TV",
+            ).forEach { (item, label) ->
+                val hasChip = item == active && item in SearchableSections
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    MenuButton(
+                        label,
+                        current = active == item,
+                        modifier = Modifier.landing(item).onDpad { key ->
+                            (hasChip && key == Key.DirectionDown).also { if (it) chipFocus.requestFocus() }
+                        },
+                    ) { onSelect(item) }
+                    if (hasChip) {
+                        SearchChip(
+                            // First, so that what follows has the chip's real size.
+                            Modifier.hangBelow().focusRequester(chipFocus).onDpad { key ->
+                                if (key == Key.DirectionUp) menuFocus.requestFocus()
+                                // Nothing is beside it. Down carries on into the page.
+                                key == Key.DirectionUp || key == Key.DirectionLeft ||
+                                    key == Key.DirectionRight
+                            },
+                            onSearch,
+                        )
+                    }
+                }
+            }
         }
         Row(
             Modifier.align(Alignment.TopEnd).padding(top = top, end = Tokens.SafeH - RingInset),
@@ -149,6 +176,32 @@ fun TopMenu(
                 modifier = Modifier.landing(MenuItem.SETTINGS).onDpad { it == Key.DirectionRight },
             ) { onSelect(MenuItem.SETTINGS) }
         }
+    }
+}
+
+/** Takes no room, and draws centred below its place, so the pill row does not move for it. */
+private fun Modifier.hangBelow(): Modifier = layout { measurable, _ ->
+    val placeable = measurable.measure(Constraints())
+    layout(0, 0) { placeable.place(-placeable.width / 2, 0) }
+}
+
+@Composable
+private fun SearchChip(modifier: Modifier, onClick: () -> Unit) {
+    Row(
+        modifier
+            .ringedPill(primary = false, onClick = onClick)
+            .height(48.dp)
+            .padding(horizontal = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Image(
+            SearchIcon,
+            contentDescription = null,
+            Modifier.size(26.dp),
+            colorFilter = ColorFilter.tint(Tokens.Text),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text("Search", color = Tokens.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
     }
 }
 

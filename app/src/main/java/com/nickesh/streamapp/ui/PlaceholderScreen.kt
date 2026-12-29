@@ -26,7 +26,7 @@ import com.nickesh.streamapp.ui.theme.Tokens
 
 /** Stands in for a menu section that is not built yet. */
 @Composable
-fun PlaceholderScreen(active: MenuItem, onSelect: (MenuItem) -> Unit) {
+fun PlaceholderScreen(active: MenuItem, onSelect: (MenuItem) -> Unit, onSearch: () -> Unit) {
     val menuFocus = remember { FocusRequester() }
     val contentFocus = remember { FocusRequester() }
     val shape = RoundedCornerShape(Tokens.PanelRadius)
@@ -64,6 +64,7 @@ fun PlaceholderScreen(active: MenuItem, onSelect: (MenuItem) -> Unit) {
             onSelect = onSelect,
             onFocused = {},
             onDown = { contentFocus.requestFocus() },
+            onSearch = onSearch,
         )
     }
 }
@@ -71,9 +72,9 @@ fun PlaceholderScreen(active: MenuItem, onSelect: (MenuItem) -> Unit) {
 private val MenuItem.sectionName: String
     get() = when (this) {
         MenuItem.HOME -> "Home"
-        MenuItem.SERVICES -> "Services"
+        MenuItem.MOVIES -> "Movies"
+        MenuItem.SERIES -> "Series"
         MenuItem.LIVE_TV -> "Live TV"
-        MenuItem.SEARCH -> "Search"
         MenuItem.AI -> "AI"
         MenuItem.SETTINGS -> "Settings"
     }

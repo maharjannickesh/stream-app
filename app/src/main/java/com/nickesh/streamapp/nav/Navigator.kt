@@ -1,5 +1,6 @@
 package com.nickesh.streamapp.nav
 
+import com.nickesh.streamapp.data.Kind
 import com.nickesh.streamapp.data.PlayableTitle
 import com.nickesh.streamapp.data.ResumeItem
 import com.nickesh.streamapp.home.MenuItem
@@ -14,6 +15,10 @@ sealed interface Screen {
     /** Shown in place of everything until the app is configured. */
     object Setup : Screen
     data class Placeholder(val item: MenuItem) : Screen
+    /** The base of the Movies and Series sections. */
+    data class Category(val kind: Kind) : Screen
+    data class Genre(val kind: Kind, val genreId: Int, val name: String) : Screen
+    data class Search(val kind: Kind) : Screen
     /** [resume] is what progress is saved under; null saves none. */
     data class Player(val url: String, val label: String, val resume: ResumeItem?) : Screen {
         // The url carries the provider password.
@@ -21,12 +26,21 @@ sealed interface Screen {
     }
 }
 
-/** The section a screen is the base of; null for the screens that stack on top of one. */
+/** The section a screen belongs to; null for the screens that do not draw one as active. */
 fun sectionOf(screen: Screen): MenuItem? = when (screen) {
     Screen.Home -> MenuItem.HOME
     is Screen.Placeholder -> screen.item
+    is Screen.Category -> screen.kind.section
+    is Screen.Genre -> screen.kind.section
+    is Screen.Search -> screen.kind.section
     is Screen.Title, is Screen.Player, Screen.Settings, Screen.Setup -> null
 }
+
+private val Kind.section: MenuItem
+    get() = when (this) {
+        Kind.MOVIE -> MenuItem.MOVIES
+        Kind.SERIES -> MenuItem.SERIES
+    }
 
 /** The screens on top of each other, a section at the bottom. Only the last one is shown. */
 class Navigator {
@@ -42,8 +56,18 @@ class Navigator {
     fun selectSection(item: MenuItem) {
         // Settings is not a section: it stacks, so Back returns to where it was opened from.
         if (item == MenuItem.SETTINGS) return push(Screen.Settings)
-        _stack.value = listOf(if (item == MenuItem.HOME) Screen.Home else Screen.Placeholder(item))
+        val base = when (item) {
+            MenuItem.HOME -> Screen.Home
+            MenuItem.MOVIES -> Screen.Category(Kind.MOVIE)
+            MenuItem.SERIES -> Screen.Category(Kind.SERIES)
+            else -> Screen.Placeholder(item)
+        }
+        _stack.value = listOf(base)
     }
+
+    fun openSearch(kind: Kind) = push(Screen.Search(kind))
+
+    fun openGenre(kind: Kind, id: Int, name: String) = push(Screen.Genre(kind, id, name))
 
     /** False when only the section is left, which is never removed. */
     fun pop(): Boolean {

@@ -38,6 +38,8 @@ import com.nickesh.streamapp.data.PlayableTitle
 import com.nickesh.streamapp.data.ProviderCatalog
 import com.nickesh.streamapp.data.ResumeItem
 import com.nickesh.streamapp.data.ResumeStore
+import com.nickesh.streamapp.data.ServicesRepository
+import com.nickesh.streamapp.data.TitleSource
 import com.nickesh.streamapp.data.TmdbClient
 import com.nickesh.streamapp.data.XtreamClient
 import com.nickesh.streamapp.data.movieResume
@@ -76,10 +78,22 @@ class MainActivity : ComponentActivity() {
     }
     private val nav: NavViewModel by viewModels()
     private val resumeStore by lazy { ResumeStore(applicationContext.cacheDir) }
+    private val catalog by lazy { ProviderCatalog(xtream, applicationContext.cacheDir) }
+    // Per activity, so a rebuild for another account drops the matcher it has cached.
+    private val services by lazy {
+        val source = object : TitleSource {
+            override suspend fun trending(kind: Kind) = tmdb.trending(kind)
+            override suspend fun discover(kind: Kind, genreId: Int, page: Int) =
+                tmdb.discover(kind, genreId, page)
+            override suspend fun search(kind: Kind, query: String, page: Int) =
+                tmdb.search(kind, query, page)
+        }
+        ServicesRepository(source, entriesProvider = { catalog.entries() })
+    }
     private val home: HomeViewModel by viewModels {
         viewModelFactory {
             initializer {
-                val repository = HomeRepository(tmdb, ProviderCatalog(xtream, applicationContext.cacheDir))
+                val repository = HomeRepository(tmdb, catalog)
                 // Not the activity's: the view model outlives it.
                 val resolver = applicationContext.contentResolver
                 HomeViewModel(
@@ -159,6 +173,15 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        val search: () -> Unit = {
+            when (section) {
+                MenuItem.MOVIES -> navigator.openSearch(Kind.MOVIE)
+                MenuItem.SERIES -> navigator.openSearch(Kind.SERIES)
+                // Live TV search is not built yet.
+                else -> Unit
+            }
+        }
+
         // Back unstacks, then goes Home from another section, and only on Home leaves the app.
         BackHandler(enabled = stack.size > 1 || section != MenuItem.HOME) {
             if (stack.size > 1) back() else navigator.selectSection(MenuItem.HOME)
@@ -180,10 +203,13 @@ class MainActivity : ComponentActivity() {
                 is Screen.Title -> key(stateKey(top)) {
                     TitleScreen(titleViewModel(top.title), onPlay = play, onTrailer = ::openTrailer)
                 }
-                is Screen.Placeholder -> PlaceholderScreen(
-                    active = section,
-                    onSelect = navigator::selectSection,
-                )
+                // The browse screens are placeholders until they are built.
+                is Screen.Placeholder, is Screen.Category, is Screen.Genre, is Screen.Search ->
+                    PlaceholderScreen(
+                        active = section,
+                        onSelect = navigator::selectSection,
+                        onSearch = search,
+                    )
                 is Screen.Player ->
                     PlayerScreen(top.url, top.label, top.resume, resumeStore, onExit = back)
             }
@@ -217,6 +243,9 @@ private fun stateKey(screen: Screen): String = when (screen) {
     Screen.Home -> "home"
     is Screen.Title -> "title-${screen.title.summary.kind}-${screen.title.summary.tmdbId}"
     is Screen.Placeholder -> "placeholder-${screen.item}"
+    is Screen.Category -> "category-${screen.kind}"
+    is Screen.Genre -> "genre-${screen.kind}-${screen.genreId}"
+    is Screen.Search -> "search-${screen.kind}"
     Screen.Settings -> "settings"
     Screen.Setup -> "setup"
     is Screen.Player -> "player"
