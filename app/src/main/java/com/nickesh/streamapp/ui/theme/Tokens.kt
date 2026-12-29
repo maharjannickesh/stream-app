@@ -13,6 +13,7 @@ object Tokens {
     val AccentInk = Color(0xFF0A0C11) // text/icons on Accent
     val Focus = Color(0xFFFFFFFF)
     val Success = Color(0xFF8FD89F)
+    val Danger = Color(0xFFE5737B)
 
     // Gradient ends, for the Live TV hero floor and the loading indicator only.
     val Teal = Color(0xFF39D6B0)

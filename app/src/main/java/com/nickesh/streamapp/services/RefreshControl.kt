@@ -7,6 +7,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -111,15 +112,17 @@ private fun spinAngle(): State<Float> =
         label = "refreshAngle",
     )
 
-/** The glass toast that says how a refresh went; it takes no focus. */
+/** The glass toast that says how a refresh went, ringed in [ring] if given; it takes no focus. */
 @Composable
-internal fun RefreshToastView(toast: RefreshToast, modifier: Modifier = Modifier) {
+internal fun RefreshToastView(toast: RefreshToast, modifier: Modifier = Modifier, ring: Color? = null) {
     val shape = RoundedCornerShape(Tokens.ButtonRadius)
     Box(
         modifier
             // Under the glass, which alone is too thin to read over posters.
             .background(Tokens.GlassFillStrong, shape)
             .glass(shape)
+            // Drawn over the glass's hairline.
+            .then(if (ring != null) Modifier.border(2.dp, ring, shape) else Modifier)
             .padding(horizontal = 28.dp, vertical = 12.dp),
     ) {
         Text(toast.text, color = toast.color, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)

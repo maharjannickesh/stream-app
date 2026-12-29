@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.getValue
@@ -62,6 +63,7 @@ import com.nickesh.streamapp.data.movieResume
 import com.nickesh.streamapp.home.HomeScreen
 import com.nickesh.streamapp.home.HomeViewModel
 import com.nickesh.streamapp.home.MenuItem
+import com.nickesh.streamapp.home.NavHeight
 import com.nickesh.streamapp.live.CountriesPage
 import com.nickesh.streamapp.live.LiveCountryScreen
 import com.nickesh.streamapp.live.LiveGridViewModel
@@ -76,8 +78,9 @@ import com.nickesh.streamapp.nav.Navigator
 import com.nickesh.streamapp.nav.Screen
 import com.nickesh.streamapp.nav.sectionOf
 import com.nickesh.streamapp.player.PlayerScreen
-import com.nickesh.streamapp.refresh.ManualOutcome
 import com.nickesh.streamapp.refresh.PROACTIVE_THRESHOLD_MS
+import com.nickesh.streamapp.refresh.RefreshChime
+import com.nickesh.streamapp.refresh.RefreshDonePill
 import com.nickesh.streamapp.refresh.RefreshState
 import com.nickesh.streamapp.refresh.RefreshViewModel
 import com.nickesh.streamapp.refresh.shouldRefreshOnResume
@@ -238,19 +241,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Says when a refresh the user asked for starts and how it ended. */
+    /** Shows and sounds how a refresh the user asked for ended. */
     @Composable
-    private fun RefreshToasts() {
-        LaunchedEffect(refreshVm) {
-            refreshVm.manualOutcome.collect { outcome ->
-                val message = when (outcome) {
-                    ManualOutcome.Started -> "Updating your library…"
-                    ManualOutcome.Done -> "Library updated"
-                    ManualOutcome.Failed -> "Couldn't update — still using your saved library"
-                }
-                Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show()
-            }
-        }
+    private fun RefreshResult(modifier: Modifier = Modifier) {
+        val chime = remember { RefreshChime(applicationContext) }
+        DisposableEffect(chime) { onDispose { chime.release() } }
+        RefreshDonePill(
+            outcomes = refreshVm.manualOutcome,
+            reduceMotion = {
+                Settings.Global.getFloat(
+                    contentResolver,
+                    Settings.Global.ANIMATOR_DURATION_SCALE,
+                    1f,
+                ) == 0f
+            },
+            onOutcome = chime::play,
+            modifier = modifier,
+        )
     }
 
     /**
@@ -289,7 +296,6 @@ class MainActivity : ComponentActivity() {
         }
 
         val refreshState by refreshVm.state.collectAsStateWithLifecycle()
-        RefreshToasts()
 
         // Back unstacks, then goes Home from another section, and only on Home leaves the app.
         BackHandler(enabled = stack.size > 1 || section != MenuItem.HOME) {
@@ -409,6 +415,10 @@ class MainActivity : ComponentActivity() {
                     Modifier.align(Alignment.TopStart).padding(start = Tokens.SafeH, top = Tokens.SafeV),
                 )
             }
+            // Just under the Settings gear.
+            RefreshResult(
+                Modifier.align(Alignment.TopEnd).padding(end = Tokens.SafeH, top = NavHeight),
+            )
         }
     }
 
