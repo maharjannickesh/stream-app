@@ -41,6 +41,8 @@ import com.nickesh.streamapp.config.Config
 import com.nickesh.streamapp.data.BrowseCache
 import com.nickesh.streamapp.data.CatalogIndex
 import com.nickesh.streamapp.data.Channel
+import com.nickesh.streamapp.data.Continent
+import com.nickesh.streamapp.data.continentOf
 import com.nickesh.streamapp.data.HomeCache
 import com.nickesh.streamapp.data.HomeRepository
 import com.nickesh.streamapp.data.DEFAULT_LIVE_REGIONS
@@ -64,6 +66,7 @@ import com.nickesh.streamapp.home.HomeScreen
 import com.nickesh.streamapp.home.HomeViewModel
 import com.nickesh.streamapp.home.MenuItem
 import com.nickesh.streamapp.home.NavHeight
+import com.nickesh.streamapp.live.ContinentsPage
 import com.nickesh.streamapp.live.CountriesPage
 import com.nickesh.streamapp.live.LiveCountryScreen
 import com.nickesh.streamapp.live.LiveGridViewModel
@@ -371,11 +374,21 @@ class MainActivity : ComponentActivity() {
                             onOpenSection = navigator::openSection,
                         )
                     }
-                    Screen.LiveCountries -> CountriesPage(
+                    Screen.LiveCountries -> ContinentsPage(
                         vm = countriesViewModel(remember { LiveCatalog.invalidations }),
-                        onOpen = navigator::openCountry,
+                        onOpen = { navigator.openContinent(it.name) },
                         onBack = back,
                     )
+                    is Screen.LiveContinent -> key(stateKey(top)) {
+                        val continent = Continent.valueOf(top.continent)
+                        CountriesPage(
+                            title = continent.display,
+                            vm = countriesViewModel(remember { LiveCatalog.invalidations }),
+                            shows = { continentOf(it.code) == continent },
+                            onOpen = navigator::openCountry,
+                            onBack = back,
+                        )
+                    }
                     is Screen.LiveCountry -> key(stateKey(top)) {
                         // A local: the view model that keeps this outlives the activity.
                         val repo = liveRepo
@@ -551,6 +564,7 @@ private fun stateKey(screen: Screen): String = when (screen) {
     Screen.Setup -> "setup"
     Screen.Live -> "live"
     Screen.LiveCountries -> "live-countries"
+    is Screen.LiveContinent -> "live-continent-${screen.continent}"
     is Screen.LiveCountry -> "live-country-${screen.region}"
     is Screen.LiveSection -> "live-section-${screen.type}"
     is Screen.Player -> "player"
@@ -562,7 +576,8 @@ private fun hasTopMenu(screen: Screen): Boolean = when (screen) {
     is Screen.Category, is Screen.Genre,
     -> true
     Screen.Setup, Screen.LiveCountries,
-    is Screen.LiveCountry, is Screen.LiveSection, is Screen.Title, is Screen.Player,
+    is Screen.LiveContinent, is Screen.LiveCountry, is Screen.LiveSection,
+    is Screen.Title, is Screen.Player,
     -> false
 }
 

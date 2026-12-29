@@ -22,14 +22,18 @@ import com.nickesh.streamapp.ui.glass
 import com.nickesh.streamapp.ui.theme.Tokens
 import com.nickesh.streamapp.ui.tvFocusable
 
-private const val TITLE = "Countries"
 private const val COLUMNS = 7
 
-/** Every region, in the order given, as a grid of tiles. */
+/** [regions], in the order given, as a grid of tiles under [title]. */
 @Composable
-fun CountriesScreen(regions: List<Region>, onOpen: (String) -> Unit, onBack: () -> Unit) {
+fun CountriesScreen(
+    title: String,
+    regions: List<Region>,
+    onOpen: (String) -> Unit,
+    onBack: () -> Unit,
+) {
     val focus = remember { PageFocus() }
-    LivePage(TITLE, focus, ready = regions.isNotEmpty(), failed = false, onBack = onBack) {
+    LivePage(title, focus, ready = regions.isNotEmpty(), failed = false, onBack = onBack) {
         if (regions.isEmpty()) {
             PageMessage("No countries to show yet.")
         } else {
@@ -40,22 +44,27 @@ fun CountriesScreen(regions: List<Region>, onOpen: (String) -> Unit, onBack: () 
     }
 }
 
-/** [CountriesScreen] once [vm] has the regions, and its loading and failure until then. */
+/**
+ * [CountriesScreen] of the regions that [shows] once [vm] has them, and its loading and failure
+ * until then.
+ */
 @Composable
 fun CountriesPage(
+    title: String,
     vm: LiveLoadViewModel<List<Region>>,
+    shows: (Region) -> Boolean,
     onOpen: (String) -> Unit,
     onBack: () -> Unit,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val focus = remember { PageFocus() }
     when (val current = state) {
-        is Loaded.Ready -> CountriesScreen(current.value, onOpen, onBack)
-        Loaded.Loading -> LivePage(TITLE, focus, ready = false, failed = false, onBack = onBack) {
+        is Loaded.Ready -> CountriesScreen(title, current.value.filter(shows), onOpen, onBack)
+        Loaded.Loading -> LivePage(title, focus, ready = false, failed = false, onBack = onBack) {
             PageLoading()
         }
-        Loaded.Failed -> LivePage(TITLE, focus, ready = false, failed = true, onBack = onBack) {
-            PageFailure(TITLE, focus, vm::retry)
+        Loaded.Failed -> LivePage(title, focus, ready = false, failed = true, onBack = onBack) {
+            PageFailure(title, focus, vm::retry)
         }
     }
 }
@@ -87,4 +96,4 @@ private fun CountryTile(region: Region, modifier: Modifier, onClick: () -> Unit)
     }
 }
 
-private fun counted(n: Int, one: String, many: String) = "$n ${if (n == 1) one else many}"
+internal fun counted(n: Int, one: String, many: String) = "$n ${if (n == 1) one else many}"

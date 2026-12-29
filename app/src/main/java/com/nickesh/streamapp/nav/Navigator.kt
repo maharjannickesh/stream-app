@@ -19,8 +19,10 @@ sealed interface Screen {
     data class Genre(val kind: Kind, val genreId: Int, val name: String) : Screen
     /** The base of the Live TV section. */
     object Live : Screen
-    /** Every region, as a grid. */
+    /** The continents there are regions in, as a grid. */
     object LiveCountries : Screen
+    /** One continent's regions; [continent] is the name of a Continent. */
+    data class LiveContinent(val continent: String) : Screen
     data class LiveCountry(val region: String) : Screen
     /** All of one kind of live content, such as sports. */
     data class LiveSection(val type: String) : Screen
@@ -41,8 +43,9 @@ fun sectionOf(screen: Screen): MenuItem? = when (screen) {
     Screen.Home -> MenuItem.HOME
     is Screen.Category -> screen.kind.section
     is Screen.Genre -> screen.kind.section
-    Screen.Live, Screen.LiveCountries, is Screen.LiveCountry, is Screen.LiveSection ->
-        MenuItem.LIVE_TV
+    Screen.Live, Screen.LiveCountries, is Screen.LiveContinent, is Screen.LiveCountry,
+    is Screen.LiveSection,
+    -> MenuItem.LIVE_TV
     is Screen.Title, is Screen.Player, Screen.Settings, Screen.Setup -> null
 }
 
@@ -78,6 +81,8 @@ class Navigator {
     fun openGenre(kind: Kind, id: Int, name: String) = push(Screen.Genre(kind, id, name))
 
     fun openCountries() = push(Screen.LiveCountries)
+
+    fun openContinent(name: String) = push(Screen.LiveContinent(name))
 
     fun openCountry(region: String) = push(Screen.LiveCountry(region))
 

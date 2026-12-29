@@ -19,6 +19,7 @@ class NavigatorLiveTest {
         listOf(
             Screen.Live,
             Screen.LiveCountries,
+            Screen.LiveContinent("EUROPE"),
             Screen.LiveCountry("UK"),
             Screen.LiveSection("Sports"),
         ).forEach { assertEquals(MenuItem.LIVE_TV, sectionOf(it)) }
@@ -39,6 +40,32 @@ class NavigatorLiveTest {
         navigator.pop()
         navigator.openSection("Sports")
         assertEquals(listOf(Screen.Live, Screen.LiveSection("Sports")), navigator.stack.value)
+        navigator.pop()
+
+        assertEquals(listOf(Screen.Live), navigator.stack.value)
+    }
+
+    @Test
+    fun countryDrillDown_popsOneLevelAtATime() {
+        val navigator = Navigator()
+        navigator.selectSection(MenuItem.LIVE_TV)
+
+        navigator.openCountries()
+        navigator.openContinent("EUROPE")
+        navigator.openCountry("UK")
+        assertEquals(
+            listOf(
+                Screen.Live,
+                Screen.LiveCountries,
+                Screen.LiveContinent("EUROPE"),
+                Screen.LiveCountry("UK"),
+            ),
+            navigator.stack.value,
+        )
+        navigator.pop()
+        assertEquals(Screen.LiveContinent("EUROPE"), navigator.stack.value.last())
+        navigator.pop()
+        assertEquals(Screen.LiveCountries, navigator.stack.value.last())
         navigator.pop()
 
         assertEquals(listOf(Screen.Live), navigator.stack.value)
