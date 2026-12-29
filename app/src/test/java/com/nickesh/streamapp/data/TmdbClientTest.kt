@@ -8,6 +8,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -155,5 +156,102 @@ class TmdbClientTest {
 
         assertTrue(error.message!!.contains("500"))
         assertTrue("API key must not leak into errors", !error.message!!.contains("test-key"))
+    }
+
+    private fun enqueuePage(page: Int, totalPages: Int) = server.enqueue(
+        MockResponse().setBody(
+            """
+            {"page":$page,"total_pages":$totalPages,"results":[
+              {"id":1,"title":"The Conjuring","release_date":"2013-07-18",
+               "vote_average":7.5,"genre_ids":[27],"poster_path":"/p1.jpg"},
+              {"id":2,"title":"Second","name":"Second"}
+            ]}
+            """,
+        ),
+    )
+
+    @Test
+    fun discover_queriesByGenreAndPopularity_andReportsPaging() = runTest {
+        enqueuePage(page = 2, totalPages = 5)
+
+        val result = client.discover(Kind.MOVIE, 27, 2)
+
+        assertEquals(listOf("The Conjuring", "Second"), result.titles.map { it.title })
+        assertEquals(listOf(Kind.MOVIE, Kind.MOVIE), result.titles.map { it.kind })
+        assertEquals(listOf("Horror"), result.titles[0].genres)
+        assertEquals("https://image.tmdb.org/t/p/w342/p1.jpg", result.titles[0].posterUrl)
+        assertEquals(2, result.page)
+        assertEquals(5, result.totalPages)
+        assertTrue(result.hasMore)
+        val url = server.takeRequest().requestUrl!!
+        assertEquals("/3/discover/movie", url.encodedPath)
+        assertEquals("27", url.queryParameter("with_genres"))
+        assertEquals("popularity.desc", url.queryParameter("sort_by"))
+        assertEquals("2", url.queryParameter("page"))
+        assertEquals("false", url.queryParameter("include_adult"))
+    }
+
+    @Test
+    fun discover_ofSeries_onTheLastPage_hasNoMore() = runTest {
+        enqueuePage(page = 3, totalPages = 3)
+
+        val result = client.discover(Kind.SERIES, 18, 3)
+
+        assertFalse(result.hasMore)
+        assertEquals(Kind.SERIES, result.titles[0].kind)
+        assertEquals("/3/discover/tv", server.takeRequest().requestUrl!!.encodedPath)
+    }
+
+    @Test
+    fun search_ofSeries_encodesTheQuery_andMapsToSeries() = runTest {
+        enqueuePage(page = 1, totalPages = 1)
+
+        val result = client.search(Kind.SERIES, "the con")
+
+        assertEquals(listOf(Kind.SERIES, Kind.SERIES), result.titles.map { it.kind })
+        val url = server.takeRequest().requestUrl!!
+        assertEquals("/3/search/tv", url.encodedPath)
+        assertEquals("the con", url.queryParameter("query"))
+        assertTrue(url.encodedQuery!!.contains("query=the%20con"))
+        assertEquals("1", url.queryParameter("page"))
+        assertEquals("false", url.queryParameter("include_adult"))
+    }
+
+    @Test
+    fun search_ofMovies_usesTheMovieEndpoint() = runTest {
+        enqueuePage(page = 2, totalPages = 4)
+
+        val result = client.search(Kind.MOVIE, "dune", 2)
+
+        assertEquals(Kind.MOVIE, result.titles[0].kind)
+        val url = server.takeRequest().requestUrl!!
+        assertEquals("/3/search/movie", url.encodedPath)
+        assertEquals("2", url.queryParameter("page"))
+    }
+
+    @Test
+    fun trending_ofOneKind_usesThatEndpoint() = runTest {
+        enqueuePage(page = 1, totalPages = 1)
+        enqueuePage(page = 1, totalPages = 1)
+
+        val movies = client.trending(Kind.MOVIE)
+        val shows = client.trending(Kind.SERIES)
+
+        assertEquals(listOf(Kind.MOVIE, Kind.MOVIE), movies.map { it.kind })
+        assertEquals(listOf(Kind.SERIES, Kind.SERIES), shows.map { it.kind })
+        assertEquals("/3/trending/movie/day", server.takeRequest().requestUrl!!.encodedPath)
+        assertEquals("/3/trending/tv/day", server.takeRequest().requestUrl!!.encodedPath)
+    }
+
+    @Test
+    fun discover_httpError_namesThePathButNotTheKey() {
+        server.enqueue(MockResponse().setResponseCode(500))
+
+        val error = assertThrows(IOException::class.java) {
+            runTest { client.discover(Kind.MOVIE, 27) }
+        }
+
+        assertTrue(error.message!!.contains("discover/movie"))
+        assertFalse("API key must not leak into errors", error.message!!.contains("test-key"))
     }
 }

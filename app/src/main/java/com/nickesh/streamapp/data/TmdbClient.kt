@@ -51,6 +51,11 @@ private val GENRES = mapOf(
     10770 to "TV Movie",
 )
 
+/** One page of a discover or search listing. */
+data class TitlePage(val titles: List<TitleSummary>, val page: Int, val totalPages: Int) {
+    val hasMore: Boolean get() = page < totalPages
+}
+
 class TmdbClient(
     private val http: OkHttpClient,
     private val apiKey: String,
@@ -68,6 +73,26 @@ class TmdbClient(
             }
         }
 
+    suspend fun trending(kind: Kind): List<TitleSummary> =
+        get<PageDto>("trending/${kind.tmdbType}/day").results.map { it.toSummary(kind) }
+
+    suspend fun discover(kind: Kind, genreId: Int, page: Int = 1): TitlePage =
+        get<PageDto>(
+            "discover/${kind.tmdbType}",
+            "with_genres" to genreId.toString(),
+            "sort_by" to "popularity.desc",
+            "page" to page.toString(),
+            "include_adult" to "false",
+        ).toTitlePage(kind)
+
+    suspend fun search(kind: Kind, query: String, page: Int = 1): TitlePage =
+        get<PageDto>(
+            "search/${kind.tmdbType}",
+            "query" to query,
+            "page" to page.toString(),
+            "include_adult" to "false",
+        ).toTitlePage(kind)
+
     suspend fun popular(): List<TitleSummary> = coroutineScope {
         val movies = async { get<PageDto>("movie/popular").results.map { it.toSummary(Kind.MOVIE) } }
         val shows = async { get<PageDto>("tv/popular").results.map { it.toSummary(Kind.SERIES) } }
@@ -75,8 +100,7 @@ class TmdbClient(
     }
 
     suspend fun details(tmdbId: Int, kind: Kind): TitleDetails {
-        val type = if (kind == Kind.MOVIE) "movie" else "tv"
-        return get<DetailsDto>("$type/$tmdbId", "append_to_response" to "credits,videos,images")
+        return get<DetailsDto>("${kind.tmdbType}/$tmdbId", "append_to_response" to "credits,videos,images")
             .toDetails(kind)
     }
 
@@ -106,6 +130,8 @@ class TmdbClient(
         }
     }
 }
+
+private val Kind.tmdbType: String get() = if (this == Kind.MOVIE) "movie" else "tv"
 
 private fun <T> interleave(first: List<T>, second: List<T>): List<T> =
     (0 until maxOf(first.size, second.size)).flatMap {
@@ -140,7 +166,13 @@ private fun summary(
 )
 
 @Serializable
-private data class PageDto(val results: List<ItemDto> = emptyList())
+private data class PageDto(
+    val results: List<ItemDto> = emptyList(),
+    val page: Int = 1,
+    @SerialName("total_pages") val totalPages: Int = 1,
+) {
+    fun toTitlePage(kind: Kind) = TitlePage(results.map { it.toSummary(kind) }, page, totalPages)
+}
 
 /** A list entry. Movies carry `title`/`release_date`, shows `name`/`first_air_date`. */
 @Serializable
