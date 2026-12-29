@@ -123,7 +123,11 @@ class MainActivity : ComponentActivity() {
     // Per activity, so a rebuild for another account drops the matcher it has cached.
     private val services by lazy {
         val cat = catalog
-        ServicesRepository(titleSource, entriesProvider = { cat.entries() })
+        ServicesRepository(
+            titleSource,
+            entriesProvider = { cat.entries() },
+            refreshEntries = { cat.refresh() },
+        )
     }
     private val liveCatalog by lazy { LiveCatalog(xtream, applicationContext.cacheDir) }
     private val liveRepo by lazy {
@@ -176,11 +180,12 @@ class MainActivity : ComponentActivity() {
     private fun rebuild(new: AppConfig) {
         if (accountChanged(config, new)) {
             // Titles and stream ids from the old account would not play on the new one.
-            val stale = mutableListOf("provider_catalog.json", "home_content.json")
+            val stale = mutableListOf("home_content.json")
             // Another server numbers its streams differently; the same one keeps progress.
             if (serverChanged(config, new)) stale += "resume.json"
             stale.forEach { File(applicationContext.cacheDir, it).delete() }
-            // Also stops a fetch still in flight from writing the old account's channels back.
+            // These also stop a fetch still in flight from writing the old account's lists back.
+            ProviderCatalog.clear(applicationContext.cacheDir)
             LiveCatalog.clear(applicationContext.cacheDir)
         }
         // recreate() alone would keep the view models, and the old clients inside them.

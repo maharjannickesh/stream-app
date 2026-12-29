@@ -4,8 +4,12 @@ import java.util.logging.Logger
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.last
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -59,28 +63,67 @@ fun defaultRails(kind: Kind): List<Pair<Int, String>> = when (kind) {
 
 /**
  * The Movies and Series sections: TMDB listings narrowed to what the provider can play.
- * [categoryHome] leaves out whatever failed, so one with nothing in it means the screen could not
- * load. [genrePage] and [search] throw, so that a pager can tell a failure from the end.
+ * [categoryHome], [categoryHomeStream] and [refresh] leave out whatever failed, so a section with
+ * nothing in it means the screen could not load. [genrePage] and [search] throw, so that a pager
+ * can tell a failure from the end.
  */
 class ServicesRepository(
     private val source: TitleSource,
     private val entriesProvider: suspend () -> List<ProviderEntry>,
     private val railsFor: (Kind) -> List<Pair<Int, String>> = ::defaultRails,
+    /** The catalog again, past any cache. */
+    private val refreshEntries: suspend () -> List<ProviderEntry> = entriesProvider,
 ) {
     private val matcherLock = Mutex()
     private var cachedMatcher: CatalogMatcher? = null
 
-    suspend fun categoryHome(kind: Kind): CategoryHome {
-        val matcher = attempt { matcher() } ?: return CategoryHome(emptyList(), emptyList())
-        return coroutineScope {
+    suspend fun categoryHome(kind: Kind): CategoryHome = categoryHomeStream(kind).last()
+
+    /**
+     * The section as it arrives: the hero alone, then again each time a rail with something in it
+     * resolves, with the rails so far in screen order. The last value is the complete section.
+     */
+    fun categoryHomeStream(kind: Kind): Flow<CategoryHome> = flow {
+        val matcher = attempt { matcher() }
+        if (matcher == null) {
+            emit(CategoryHome(emptyList(), emptyList()))
+            return@flow
+        }
+        coroutineScope {
             val hero = async {
                 attempt { matcher.playable(source.trending(kind)).take(MAX_HERO) }.orEmpty()
             }
-            val rails = railsFor(kind).map { (id, name) ->
-                async { GenreRail(id, name, matcher.rail(kind, id)) }
+            val genres = railsFor(kind)
+            val resolved = Channel<Pair<Int, GenreRail>>(Channel.UNLIMITED)
+            genres.forEachIndexed { index, (id, name) ->
+                launch { resolved.send(index to GenreRail(id, name, matcher.rail(kind, id))) }
             }
-            CategoryHome(hero.await(), rails.awaitAll().filter { it.titles.isNotEmpty() })
+
+            var home = CategoryHome(hero.await(), emptyList())
+            var emitted = home.hero.isNotEmpty()
+            if (emitted) emit(home)
+            val rails = arrayOfNulls<GenreRail>(genres.size)
+            repeat(genres.size) {
+                val (index, rail) = resolved.receive()
+                if (rail.titles.isEmpty()) return@repeat
+                rails[index] = rail
+                home = home.copy(rails = rails.filterNotNull())
+                emitted = true
+                emit(home)
+            }
+            if (!emitted) emit(home)
         }
+    }
+
+    /**
+     * [categoryHome] from a freshly fetched catalog. If the catalog cannot be fetched the section is
+     * empty and the one already indexed stays in use.
+     */
+    suspend fun refresh(kind: Kind): CategoryHome {
+        val fresh = attempt { index(refreshEntries()) }
+            ?: return CategoryHome(emptyList(), emptyList())
+        matcherLock.withLock { cachedMatcher = fresh }
+        return categoryHome(kind)
     }
 
     suspend fun genrePage(
@@ -119,12 +162,12 @@ class ServicesRepository(
      * to read the catalog is thrown and nothing is kept, so the next call tries again.
      */
     private suspend fun matcher(): CatalogMatcher = matcherLock.withLock {
-        cachedMatcher ?: run {
-            val entries = entriesProvider()
-            // Indexing tens of thousands of entries is too slow for the caller's thread.
-            withContext(Dispatchers.Default) { CatalogMatcher(entries) }
-        }.also { cachedMatcher = it }
+        cachedMatcher ?: index(entriesProvider()).also { cachedMatcher = it }
     }
+
+    // Indexing tens of thousands of entries is too slow for the caller's thread.
+    private suspend fun index(entries: List<ProviderEntry>): CatalogMatcher =
+        withContext(Dispatchers.Default) { CatalogMatcher(entries) }
 
     private suspend fun CatalogMatcher.playable(titles: List<TitleSummary>): List<PlayableTitle> =
         withContext(Dispatchers.Default) {

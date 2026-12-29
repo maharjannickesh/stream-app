@@ -5,10 +5,13 @@ import java.util.logging.Handler
 import java.util.logging.LogRecord
 import java.util.logging.Logger
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.produceIn
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -309,6 +312,132 @@ class ServicesRepositoryTest {
     private suspend fun assertThrowsIo(block: suspend () -> Unit) {
         val thrown = runCatching { block() }.exceptionOrNull()
         assertTrue("threw $thrown", thrown is IOException)
+    }
+
+    /** Each rail waits for its own gate, so a test chooses the order they resolve in. */
+    private inner class GatedSource(genres: List<Int>) : TitleSource {
+        val gates = genres.associateWith { CompletableDeferred<List<Int>>() }
+
+        override suspend fun trending(kind: Kind) = listOf(title(MATCHING))
+
+        override suspend fun discover(kind: Kind, genreId: Int, page: Int) =
+            page(gates.getValue(genreId).await(), page)
+
+        override suspend fun search(kind: Kind, query: String, page: Int) = page(emptyList())
+    }
+
+    private val threeRails = listOf(10 to "Ten", 20 to "Twenty", 30 to "Thirty")
+
+    private fun CategoryHome.railIds() = rails.map { it.id }
+
+    @Test
+    fun `the stream gives the hero first then a rail at a time in screen order`() = runTest {
+        val source = GatedSource(listOf(10, 20, 30))
+        val emissions = repo(source, rails = threeRails)
+            .categoryHomeStream(Kind.MOVIE)
+            .produceIn(this)
+
+        val first = emissions.receive()
+        assertEquals(listOf(MATCHING), first.hero.ids())
+        assertTrue(first.rails.isEmpty())
+
+        source.gates.getValue(30).complete(listOf(MATCHING))
+        assertEquals(listOf(30), emissions.receive().railIds())
+
+        source.gates.getValue(10).complete(listOf(MATCHING))
+        val second = emissions.receive()
+        assertEquals(listOf(10, 30), second.railIds())
+        assertEquals(first.hero, second.hero)
+
+        source.gates.getValue(20).complete(listOf(MATCHING))
+        assertEquals(listOf(10, 20, 30), emissions.receive().railIds())
+        assertTrue(emissions.receiveCatching().isClosed)
+    }
+
+    @Test
+    fun `the stream holds a rail that beats the hero until the hero is out`() = runTest {
+        val source = object : TitleSource {
+            val trendingGate = CompletableDeferred<Unit>()
+            override suspend fun trending(kind: Kind): List<TitleSummary> {
+                trendingGate.await()
+                return listOf(title(MATCHING))
+            }
+            override suspend fun discover(kind: Kind, genreId: Int, page: Int): TitlePage {
+                trendingGate.complete(Unit)
+                return page(listOf(MATCHING), page)
+            }
+            override suspend fun search(kind: Kind, query: String, page: Int) = page(emptyList())
+        }
+
+        val emissions = repo(source).categoryHomeStream(Kind.MOVIE).toList()
+
+        assertEquals(listOf(emptyList<Int>(), listOf(10)), emissions.map { it.railIds() })
+        assertEquals(listOf(MATCHING), emissions.first().hero.ids())
+    }
+
+    @Test
+    fun `the stream leaves out empty and failed rails without a repeat emission`() = runTest {
+        val source = GatedSource(listOf(10, 20, 30))
+        source.gates.getValue(10).complete(listOf(UNMATCHED))
+        source.gates.getValue(20).completeExceptionally(IOException("no"))
+        source.gates.getValue(30).complete(listOf(MATCHING))
+
+        val emissions = repo(source, rails = threeRails).categoryHomeStream(Kind.MOVIE).toList()
+
+        assertEquals(listOf(emptyList<Int>(), listOf(30)), emissions.map { it.railIds() })
+    }
+
+    @Test
+    fun `the stream with nothing to show gives one empty section`() = runTest {
+        val empty = CategoryHome(emptyList(), emptyList())
+        val noCatalog = ServicesRepository(FakeSource(), { throw IOException("no") })
+
+        assertEquals(listOf(empty), noCatalog.categoryHomeStream(Kind.MOVIE).toList())
+        assertEquals(listOf(empty), repo(FakeSource()).categoryHomeStream(Kind.MOVIE).toList())
+    }
+
+    @Test
+    fun `refresh rebuilds the section and the matcher from a fresh catalog`() = runTest {
+        var reads = 0
+        var trendings = 0
+        val source = FakeSource(
+            onTrending = {
+                trendings++
+                listOf(title(1), title(2))
+            },
+            onDiscover = { _, page -> page(listOf(1, 2), page) },
+        )
+        val repo = ServicesRepository(
+            source,
+            { reads++; listOf(entry(1)) },
+            { listOf(10 to "Ten") },
+            refreshEntries = { listOf(entry(2)) },
+        )
+        repo.categoryHome(Kind.MOVIE)
+
+        val refreshed = repo.refresh(Kind.MOVIE)
+        val (later, _) = repo.genrePage(Kind.MOVIE, 10, 1)
+
+        assertEquals(listOf(2), refreshed.hero.ids())
+        assertEquals(listOf(2), refreshed.rails.single().titles.ids())
+        assertEquals(listOf(2), later.ids())
+        assertEquals(2, trendings)
+        assertEquals(1, reads)
+    }
+
+    @Test
+    fun `a failed refresh gives an empty section and keeps the old matcher`() = runTest {
+        val source = FakeSource(onDiscover = { _, page -> page(listOf(MATCHING), page) })
+        val repo = ServicesRepository(
+            source,
+            { listOf(entry(MATCHING)) },
+            { listOf(10 to "Ten") },
+            refreshEntries = { throw IOException("no") },
+        )
+        repo.categoryHome(Kind.MOVIE)
+
+        assertEquals(CategoryHome(emptyList(), emptyList()), repo.refresh(Kind.MOVIE))
+        assertEquals(listOf(MATCHING), repo.genrePage(Kind.MOVIE, 10, 1).first.ids())
     }
 
     @Test
