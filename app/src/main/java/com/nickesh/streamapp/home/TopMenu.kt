@@ -29,6 +29,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -79,9 +81,17 @@ fun TopMenu(
     onFocused: () -> Unit,
     onDown: () -> Unit,
     modifier: Modifier = Modifier,
+    // The window-x centre of the active pill, so the caller can hang an affordance under it.
+    onActivePillCenter: (Float) -> Unit = {},
 ) {
     fun Modifier.landing(item: MenuItem) =
-        if (item == active) focusRequester(menuFocus) else this
+        if (item == active) {
+            focusRequester(menuFocus).onGloballyPositioned {
+                onActivePillCenter(it.positionInRoot().x + it.size.width / 2f)
+            }
+        } else {
+            this
+        }
     // The ring's gap is outside the pill, so it comes off the margins for the pills to sit on them.
     val top = Tokens.SafeV - RingInset
     // Not reduced by the ring's gap, so a focused pill's ring is clear of its neighbours.

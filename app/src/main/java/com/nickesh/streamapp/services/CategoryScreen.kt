@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -44,11 +45,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nickesh.streamapp.data.CategoryHome
 import com.nickesh.streamapp.data.PlayableTitle
@@ -108,6 +112,10 @@ fun CategoryScreen(
     val enterResults = remember { arrayOf<() -> Unit>({}) }
     // Hoisted so the browse list keeps its scroll when its layer leaves composition during a search.
     val browseListState = rememberLazyListState()
+    // The active nav pill's window-x centre and the screen width, so the collapsed magnifier can hang
+    // under that pill; null until the nav has been laid out.
+    var pillCenterPx by remember { mutableStateOf<Float?>(null) }
+    var rootWidthPx by remember { mutableIntStateOf(0) }
     val keyboard = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
 
@@ -154,7 +162,12 @@ fun CategoryScreen(
     // focus from the search bar.
     val browseFocusSuppressed = searchActive || searchProgress > 0f || returningFromSearch
 
-    Box(Modifier.fillMaxSize().background(Tokens.Background)) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Tokens.Background)
+            .onGloballyPositioned { rootWidthPx = it.size.width },
+    ) {
         // The browse view, dimmed out while searching. Its focus is not grabbed then.
         if (showBrowse) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - searchProgress }) {
@@ -225,7 +238,22 @@ fun CategoryScreen(
         }
 
         // The magnifier that grows into the bar, hung under the active pill in all load states.
-        Box(Modifier.align(Alignment.TopCenter).padding(top = SearchBarTop)) {
+        // Collapsed it sits under the pill; as it expands into the bar it slides back to the screen
+        // centre, so the shift rides the same crossfade as the width.
+        Box(
+            Modifier
+                .align(Alignment.TopCenter)
+                .offset {
+                    val center = pillCenterPx
+                    val shift = if (center != null && rootWidthPx > 0) {
+                        (center - rootWidthPx / 2f) * (1f - searchProgress)
+                    } else {
+                        0f
+                    }
+                    IntOffset(shift.roundToInt(), 0)
+                }
+                .padding(top = SearchBarTop),
+        ) {
             SearchBar(
                 searchActive = searchActive,
                 query = searchState.query,
@@ -255,6 +283,7 @@ fun CategoryScreen(
                 returningFromSearch = false
             },
             onDown = { if (searchActive) fieldFocus.requestFocus() else searchFocus.requestFocus() },
+            onActivePillCenter = { pillCenterPx = it },
         )
     }
 }
