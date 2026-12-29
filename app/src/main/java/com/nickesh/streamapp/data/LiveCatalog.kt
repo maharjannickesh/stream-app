@@ -52,14 +52,17 @@ class LiveCatalog(
             fetchChannels(categoryId)
         }
 
+    /** The moment to invalidate as of: taken before a fetch, what that fetch writes stays fresh. */
+    fun invalidationMark(): Long = now()
+
     /**
-     * Makes [channels] ask the provider again for every category, the next time each is read. What
-     * is cached is kept, and given if that fails.
+     * Makes [channels] ask the provider again for every category cached before [since], the next
+     * time each is read. What is cached is kept, and given if that fails or finds nothing.
      */
-    suspend fun invalidateChannels() = withContext(Dispatchers.IO) {
+    suspend fun invalidateChannels(since: Long = invalidationMark()) = withContext(Dispatchers.IO) {
         synchronized(diskLock) {
             if (generation == clears) {
-                File(cacheDir, INVALIDATED_FILE).writeText(now().toString())
+                File(cacheDir, INVALIDATED_FILE).writeText(since.toString())
                 invalidations++
             }
         }
@@ -97,9 +100,9 @@ class LiveCatalog(
         fetch: suspend () -> List<T>,
     ): List<T> = locked(name, item) { file, serializer ->
         val cached = read(file, serializer)
-        if (cached != null && cached.fetchedAt > invalidatedAt()) return@locked cached.items
+        if (cached != null && cached.fetchedAt >= invalidatedAt()) return@locked cached.items
         try {
-            fetch().also { write(file, serializer, it) }
+            keepOrWrite(file, serializer, cached, fetch())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -127,12 +130,21 @@ class LiveCatalog(
         fetch: suspend () -> List<T>,
     ): List<T> = locked(name, item) { file, serializer ->
         val fresh = fetch()
-        if (fresh.isEmpty()) {
-            read(file, serializer)?.items ?: fresh
+        keepOrWrite(file, serializer, read(file, serializer), fresh)
+    }
+
+    /** Writes [fresh] and gives it, unless it is empty and [cached] is not. */
+    private fun <T> keepOrWrite(
+        file: File,
+        serializer: KSerializer<Cached<T>>,
+        cached: Cached<T>?,
+        fresh: List<T>,
+    ): List<T> =
+        if (fresh.isEmpty() && !cached?.items.isNullOrEmpty()) {
+            cached!!.items
         } else {
             fresh.also { write(file, serializer, it) }
         }
-    }
 
     private suspend fun <T> locked(
         name: String,

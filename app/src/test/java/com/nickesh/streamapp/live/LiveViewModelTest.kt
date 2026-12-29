@@ -363,10 +363,12 @@ class LiveViewModelTest {
         cached: Boolean = false,
         load: suspend () -> LiveHome = { home },
         refresh: suspend () -> LiveHome = { home },
-        invalidate: suspend () -> Unit = {},
+        invalidate: suspend (Long) -> Unit = {},
+        mark: () -> Long = { 0L },
     ) = LiveViewModel(
         load = load,
-        invalidate = { invalidations++; invalidate() },
+        invalidationMark = mark,
+        invalidate = { invalidations++; invalidate(it) },
         refreshHome = { refreshes++; refresh() },
         isCached = { cached },
         io = dispatcher,
@@ -549,5 +551,20 @@ class LiveViewModelTest {
         runCurrent()
         assertEquals(listOf(RefreshOutcome.FAILED), seen)
         assertFalse(vm.refreshing.value)
+    }
+
+    @Test
+    fun theInvalidationIsAsOfBeforeTheLandingWasFetched() = runTest(dispatcher) {
+        var clock = 100L
+        var since = 0L
+        val vm = refreshing(
+            refresh = { clock += 50; home },
+            invalidate = { since = it },
+            mark = { clock },
+        )
+        runCurrent()
+        vm.refresh()
+        runCurrent()
+        assertEquals(100L, since)
     }
 }

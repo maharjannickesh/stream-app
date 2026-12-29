@@ -253,8 +253,8 @@ class LiveCatalogTest {
         catalog().channels("12")
         val before = LiveCatalog.invalidations
 
-        catalog().invalidateChannels()
         now += 1
+        catalog().invalidateChannels()
 
         assertEquals(before + 1, LiveCatalog.invalidations)
         catalog().categories()
@@ -270,8 +270,8 @@ class LiveCatalogTest {
         server.enqueue(MockResponse().setResponseCode(500))
         enqueue("[${stream(2)}]")
         catalog().channels("12")
-        catalog().invalidateChannels()
         now += 1
+        catalog().invalidateChannels()
         val reader = catalog()
 
         assertEquals(listOf(channel(1)), reader.channels("12"))
@@ -285,8 +285,9 @@ class LiveCatalogTest {
         enqueue("[${stream(1)}]")
         server.enqueue(MockResponse().setResponseCode(500))
         catalog().channels("12")
+        now += 1
         catalog().invalidateChannels()
-        now += DAY_MS + 1
+        now += DAY_MS
 
         assertThrows(IOException::class.java) { runBlocking { catalog().channels("12") } }
     }
@@ -300,5 +301,44 @@ class LiveCatalogTest {
         old.invalidateChannels()
 
         assertEquals(emptyList<String>(), folder.root.list()!!.toList())
+    }
+
+    @Test
+    fun `what is written at or after the mark is fresh`() = runTest {
+        enqueue("[${stream(1)}]")
+        val since = now
+        catalog().channels("12")
+        now += 5
+        catalog().invalidateChannels(since)
+
+        assertEquals(listOf(channel(1)), catalog().channels("12"))
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `an empty answer after invalidation keeps the cached channels`() = runTest {
+        enqueue("[${stream(1)}]")
+        enqueue("[]")
+        enqueue("[]")
+        catalog().channels("12")
+        now += 1
+        catalog().invalidateChannels()
+
+        assertEquals(listOf(channel(1)), catalog().channels("12"))
+        assertEquals(listOf(channel(1)), catalog().channels("12"))
+    }
+
+    @Test
+    fun `an empty list that is still empty is written again`() = runTest {
+        enqueue("[]")
+        enqueue("[]")
+        enqueue("[]")
+        catalog().channels("12")
+        now += 1
+        catalog().refreshChannels("12")
+        catalog().invalidateChannels()
+
+        assertEquals(emptyList<Channel>(), catalog().channels("12"))
+        assertEquals(2, server.requestCount)
     }
 }

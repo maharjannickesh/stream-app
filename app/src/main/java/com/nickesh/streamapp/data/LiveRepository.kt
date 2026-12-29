@@ -94,8 +94,15 @@ class LiveRepository(
         return sections to regionsOf(categories)
     }
 
-    /** Makes every page and search under the landing ask for its channels again when next read. */
-    suspend fun invalidateChannels() = catalog.invalidateChannels()
+    /** Taken before [refreshLanding], to invalidate as of. */
+    fun invalidationMark(): Long = catalog.invalidationMark()
+
+    /**
+     * Makes every page and search under the landing ask again, when next read, for channels cached
+     * before [since].
+     */
+    suspend fun invalidateChannels(since: Long = invalidationMark()) =
+        catalog.invalidateChannels(since)
 
     /** Whether the landing can be had without asking the provider for its categories. */
     suspend fun hasCache(): Boolean = catalog.hasCache()

@@ -414,6 +414,7 @@ class MainActivity : ComponentActivity() {
                     LiveHome(sections, countries)
                 },
                 isCached = repo::hasCache,
+                invalidationMark = repo::invalidationMark,
                 invalidate = repo::invalidateChannels,
                 reduceMotion = {
                     Settings.Global.getFloat(

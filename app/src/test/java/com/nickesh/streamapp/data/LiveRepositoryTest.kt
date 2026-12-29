@@ -503,8 +503,8 @@ class LiveRepositoryTest {
         primed()
         assertEquals(listOf(300), sportsPage())
 
-        repo.invalidateChannels()
         clock++
+        repo.invalidateChannels()
 
         assertEquals(listOf(300, 301), sportsPage())
         assertEquals(listOf(300, 301), repo.countryChannels("UK").flatMap { it.second }.ids())
@@ -516,8 +516,8 @@ class LiveRepositoryTest {
         primed()
         assertEquals(listOf(300), repo.searchIndex(Scope.REGIONS).ids())
 
-        repo.invalidateChannels()
         clock++
+        repo.invalidateChannels()
 
         assertEquals(listOf(300, 301), repo.searchIndex(Scope.REGIONS).ids())
     }
@@ -528,8 +528,8 @@ class LiveRepositoryTest {
         val client = XtreamClient(OkHttpClient(), server.url("/").toString(), "u", "p")
         val other = LiveRepository(LiveCatalog(client, folder.root) { clock }, client, tmdb) { selected }
 
-        other.invalidateChannels()
         clock++
+        other.invalidateChannels()
 
         assertEquals(listOf(300, 301), repo.searchIndex(Scope.REGIONS).ids())
     }
@@ -537,8 +537,8 @@ class LiveRepositoryTest {
     @Test
     fun offlineAfterInvalidationTheCachedChannelsAreStillThere() = runTest {
         primed()
-        repo.invalidateChannels()
         clock++
+        repo.invalidateChannels()
         failing += "5"
 
         assertEquals(listOf(300), sportsPage())
@@ -547,5 +547,22 @@ class LiveRepositoryTest {
         // An index made of old channels is not kept.
         failing.clear()
         assertEquals(listOf(300, 301), repo.searchIndex(Scope.REGIONS).ids())
+    }
+
+    @Test
+    fun whatARefreshedLandingWroteIsReadAgainWithoutAsking() = runTest {
+        category("5", "UK| SPORTS", 300 to "UK SPORT")
+        category("6", "UK| NEWS")
+        repo.contentSections()
+        clock++
+        // As the view model does: the mark is as of before the fetch.
+        val since = repo.invalidationMark()
+        repo.refreshLanding()
+        clock++
+        repo.invalidateChannels(since)
+        requests.clear()
+
+        assertEquals(listOf(300), repo.contentSections().flatMap { it.channels }.ids())
+        assertEquals(emptyList<String>(), requests.toList())
     }
 }

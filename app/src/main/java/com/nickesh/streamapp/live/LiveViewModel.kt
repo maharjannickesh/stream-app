@@ -61,8 +61,10 @@ class LiveViewModel(
     private val refreshHome: suspend () -> LiveHome = load,
     /** Whether [load] can answer from the cache. */
     private val isCached: suspend () -> Boolean = { false },
-    /** Makes the pages under the landing fetch their channels again. */
-    private val invalidate: suspend () -> Unit = {},
+    /** The moment to [invalidate] as of. */
+    private val invalidationMark: () -> Long = { 0L },
+    /** Makes the pages under the landing fetch again the channels cached before a moment. */
+    private val invalidate: suspend (Long) -> Unit = {},
 ) : ViewModel() {
     private val _state = MutableStateFlow<LiveLoad>(LiveLoad.Loading)
     val state: StateFlow<LiveLoad> = _state.asStateFlow()
@@ -244,10 +246,12 @@ class LiveViewModel(
         refreshJob = viewModelScope.launch {
             // A first load still under way finishes first, so it cannot overwrite the fresher page.
             loadJob?.join()
+            // Taken first, so that what this fetch writes is not itself invalidated.
+            val since = invalidationMark()
             val fetched = runRefresh()
             if (reportRefresh) {
                 // The landing is only a sample, so it cannot say that nothing under it changed.
-                val done = fetched && attempt("Invalidate") { invalidate() } != null
+                val done = fetched && attempt("Invalidate") { invalidate(since) } != null
                 val outcome = if (done) RefreshOutcome.UPDATED else RefreshOutcome.FAILED
                 reportRefresh = false
                 _refreshing.value = false
