@@ -56,6 +56,13 @@ class SettingsLogicTest {
     }
 
     @Test
+    fun `favorites and recents are cleared only for another server`() {
+        assertFalse(shouldClearLiveSaves(config, config.copy(xtreamPass = "other")))
+        assertFalse(shouldClearLiveSaves(config, config.copy(xtreamUser = "other")))
+        assertTrue(shouldClearLiveSaves(config, config.copy(xtreamHost = "http://other.example")))
+    }
+
+    @Test
     fun `secrets are masked`() {
         assertEquals("", mask("", showEnds = true))
         assertEquals("••••••••••", mask("hunter2", showEnds = false))

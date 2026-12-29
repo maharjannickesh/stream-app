@@ -38,6 +38,12 @@ internal fun serverChanged(old: AppConfig, new: AppConfig): Boolean {
     return before.isNotEmpty() && before != new.normalized().xtreamHost
 }
 
+/**
+ * Whether favorites and recents saved under [old] no longer apply. Stream ids are the server's own, so
+ * another user or password on it keeps them.
+ */
+internal fun shouldClearLiveSaves(old: AppConfig, new: AppConfig): Boolean = serverChanged(old, new)
+
 /** A secret as dots; a long key keeps its ends so it can be told from another. */
 internal fun mask(value: String, showEnds: Boolean): String = when {
     value.isEmpty() -> ""

@@ -42,7 +42,7 @@ class FavoritesStore(cacheDir: File) {
     @Synchronized
     fun has(streamId: Int): Boolean = file.read().any { it.streamId == streamId }
 
-    /** Forgets everything, for when the account changes: its stream ids mean nothing to another. */
+    /** Forgets everything, for when the server changes: its stream ids mean nothing on another. */
     @Synchronized
     fun clear() = file.delete()
 }

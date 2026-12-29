@@ -80,6 +80,7 @@ import com.nickesh.streamapp.ui.settings.SetupScreen
 import com.nickesh.streamapp.ui.settings.accountChanged
 import com.nickesh.streamapp.ui.settings.needsRebuild
 import com.nickesh.streamapp.ui.settings.serverChanged
+import com.nickesh.streamapp.ui.settings.shouldClearLiveSaves
 import java.io.File
 import okhttp3.OkHttpClient
 
@@ -173,8 +174,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun rebuild(new: AppConfig) {
-        val newAccount = accountChanged(config, new)
-        if (newAccount) {
+        if (accountChanged(config, new)) {
             // Titles and stream ids from the old account would not play on the new one.
             val stale = mutableListOf("provider_catalog.json", "home_content.json")
             // Another server numbers its streams differently; the same one keeps progress.
@@ -186,7 +186,7 @@ class MainActivity : ComponentActivity() {
         // recreate() alone would keep the view models, and the old clients inside them.
         viewModelStore.clear()
         // After the view models, so nothing still queued in one writes an old channel back.
-        if (newAccount) {
+        if (shouldClearLiveSaves(config, new)) {
             favoritesStore.clear()
             recentsStore.clear()
         }
