@@ -51,7 +51,10 @@ import com.nickesh.streamapp.data.movieResume
 import com.nickesh.streamapp.home.HomeScreen
 import com.nickesh.streamapp.home.HomeViewModel
 import com.nickesh.streamapp.home.MenuItem
+import com.nickesh.streamapp.live.LiveHome
 import com.nickesh.streamapp.live.LiveScreen
+import com.nickesh.streamapp.live.LiveStubScreen
+import com.nickesh.streamapp.live.LiveViewModel
 import com.nickesh.streamapp.nav.Navigator
 import com.nickesh.streamapp.nav.Screen
 import com.nickesh.streamapp.nav.sectionOf
@@ -252,9 +255,19 @@ class MainActivity : ComponentActivity() {
                         onBack = back,
                     )
                 }
-                // One stub for all four until their screens are built.
-                Screen.Live, Screen.LiveCountries, is Screen.LiveCountry, is Screen.LiveSection ->
-                    LiveScreen(active = section, onSelect = navigator::selectSection)
+                Screen.Live -> LiveScreen(
+                    vm = liveViewModel(),
+                    active = section,
+                    onSelect = navigator::selectSection,
+                    // Nothing to resume, and no seeking.
+                    onPlay = { ch -> play(xtream.liveUrl(ch.streamId), ch.name, null, true) },
+                    onOpenCountries = navigator::openCountries,
+                    onOpenCountry = navigator::openCountry,
+                    onOpenSection = navigator::openSection,
+                )
+                // One stub for all three until their screens are built.
+                Screen.LiveCountries, is Screen.LiveCountry, is Screen.LiveSection ->
+                    LiveStubScreen(active = section, onSelect = navigator::selectSection)
                 is Screen.Player -> PlayerScreen(
                     top.url,
                     top.label,
@@ -298,6 +311,24 @@ class MainActivity : ComponentActivity() {
                 kind,
                 load = services::categoryHome,
                 loadDetails = tmdb::details,
+                reduceMotion = {
+                    Settings.Global.getFloat(
+                        resolver,
+                        Settings.Global.ANIMATOR_DURATION_SCALE,
+                        1f,
+                    ) == 0f
+                },
+            )
+        }
+
+    @Composable
+    private fun liveViewModel(): LiveViewModel =
+        viewModel(key = stateKey(Screen.Live)) {
+            // Locals: the view model outlives the activity.
+            val repo = liveRepo
+            val resolver = applicationContext.contentResolver
+            LiveViewModel(
+                load = { LiveHome(repo.contentSections(), repo.regions()) },
                 reduceMotion = {
                     Settings.Global.getFloat(
                         resolver,

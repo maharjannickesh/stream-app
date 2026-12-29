@@ -1,0 +1,109 @@
+package com.nickesh.streamapp.live
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.nickesh.streamapp.data.Channel
+import com.nickesh.streamapp.data.LiveNaming
+import com.nickesh.streamapp.data.NowPlaying
+import com.nickesh.streamapp.ui.glass
+import com.nickesh.streamapp.ui.theme.Tokens
+import com.nickesh.streamapp.ui.tvFocusable
+
+val ChannelCardWidth = 300.dp
+val ChannelCardHeight = 170.dp
+
+/** A channel's logo, or its first letter while there is none to show. */
+@Composable
+internal fun ChannelLogo(channel: Channel, letterSize: TextUnit, modifier: Modifier = Modifier) {
+    var loaded by remember(channel.logoUrl) { mutableStateOf(false) }
+    Box(modifier, contentAlignment = Alignment.Center) {
+        // Removed once the logo is up, as a transparent logo would show it through.
+        if (!loaded) {
+            val letter = channel.name.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?"
+            Text(letter, color = Tokens.TextSecondary, fontSize = letterSize, fontWeight = FontWeight.Bold)
+        }
+        if (!channel.logoUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = channel.logoUrl,
+                contentDescription = null,
+                modifier = Modifier.matchParentSize(),
+                contentScale = ContentScale.Fit,
+                onSuccess = { loaded = true },
+                onError = { loaded = false },
+            )
+        }
+    }
+}
+
+/**
+ * One channel tile. [modifier] carries focus requesters and key handlers. [nowPlaying] is not drawn
+ * yet: there is no guide to fill it from until the hero enrichment lands.
+ */
+@Composable
+fun ChannelCard(
+    channel: Channel,
+    nowPlaying: NowPlaying? = null,
+    onFocus: () -> Unit,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(Tokens.CardRadius)
+    Column(
+        modifier
+            .size(ChannelCardWidth, ChannelCardHeight)
+            .onFocusChanged { if (it.isFocused) onFocus() }
+            .tvFocusable(shape, shadow = false, onClick = onClick)
+            .glass(shape)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("● LIVE", color = Tokens.Success, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(
+                LiveNaming.flag(channel.region),
+                Modifier
+                    .background(Tokens.Background.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 8.dp),
+                color = Tokens.Text,
+                fontSize = 18.sp,
+            )
+        }
+        ChannelLogo(channel, 44.sp, Modifier.weight(1f).fillMaxWidth())
+        Text(
+            channel.name,
+            Modifier.fillMaxWidth(),
+            color = Tokens.Text,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
