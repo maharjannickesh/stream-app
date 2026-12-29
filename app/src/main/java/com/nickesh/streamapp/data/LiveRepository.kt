@@ -25,14 +25,6 @@ private val CONTENT_ORDER = listOf(
     "Sports", "News", "Movies", "Entertainment", "Kids", "Documentary", "Music", "General",
 )
 
-/** Regions with no entry go by their code. */
-private val REGION_NAMES = mapOf(
-    "US" to "United States", "UK" to "United Kingdom", "NEPAL" to "Nepal", "ES" to "Spain",
-    "DE" to "Germany", "FR" to "France", "CA" to "Canada", "NL" to "Netherlands",
-    "SE" to "Sweden", "IT" to "Italy", "TR" to "Turkey", "PL" to "Poland", "AR" to "Arabic",
-    "ASIA" to "Asia", OTHER_REGION to "Other",
-)
-
 /** [channelCount] is null when it is not known without loading every category. */
 data class Region(
     val code: String,
@@ -62,7 +54,7 @@ class LiveRepository(
 
     suspend fun regions(): List<Region> =
         categories().groupBy { it.region() }
-            .map { (code, found) -> Region(code, REGION_NAMES[code] ?: code, found.size, null) }
+            .map { (code, found) -> Region(code, RegionNames.of(code), found.size, null) }
             .sortedWith(
                 compareBy<Region> {
                     PROMOTED_REGIONS.indexOf(it.code).takeIf { at -> at >= 0 }
@@ -74,9 +66,7 @@ class LiveRepository(
     suspend fun contentSections(): List<ContentSection> {
         val categories = categories()
         val regionIds = categories.regionIds()
-        val buckets = categories.inSelectedRegions().groupBy {
-            LiveNaming.contentType(LiveNaming.clean(LiveNaming.region(it.rawName).second))
-        }
+        val buckets = categories.inSelectedRegions().groupBy { it.contentType() }
         return coroutineScope {
             CONTENT_ORDER.map { type ->
                 async { ContentSection(type, sample(buckets[type].orEmpty(), regionIds)) }
@@ -116,6 +106,52 @@ class LiveRepository(
         val all = catalog.channels(categoryId).shown(categories().regionIds())
         val from = (page - 1) * pageSize
         return all.drop(from).take(pageSize) to (from + pageSize < all.size)
+    }
+
+    /**
+     * Every channel of one kind of content in the chosen regions, [pageSize] at a time, loading
+     * categories only as a page needs them. The pager keeps its own place, so it is for one reader
+     * asking in order, and the page number it is given is not used. A category that fails is tried
+     * again later; a call with nothing but failures to give throws.
+     */
+    fun sectionPager(type: String, pageSize: Int): suspend (Int) -> Pair<List<Channel>, Boolean> {
+        var waiting: ArrayDeque<LiveCategory>? = null
+        var regionIds = emptyMap<String, String>()
+        val ready = ArrayDeque<Channel>()
+        val seen = HashSet<Int>()
+        return {
+            val queue = waiting ?: categories().let { all ->
+                regionIds = all.regionIds()
+                val order = selected()
+                ArrayDeque(
+                    all.inSelectedRegions()
+                        .filter { it.contentType() == type }
+                        .sortedBy { order.indexOf(it.region()) },
+                ).also { waiting = it }
+            }
+            // Failed ones go to the back, so the front of the queue is still untried.
+            var failures = 0
+            while (ready.size < pageSize && queue.size > failures) {
+                val batch = queue.take(minOf(PARALLEL_FETCHES, queue.size - failures))
+                val results = coroutineScope {
+                    batch.map { category ->
+                        async { attempt { catalog.channels(category.id).shown(regionIds) } }
+                    }.awaitAll()
+                }
+                batch.zip(results).forEach { (category, channels) ->
+                    queue.removeFirst()
+                    if (channels == null) {
+                        queue.addLast(category)
+                        failures++
+                    } else {
+                        channels.filterTo(ready) { seen.add(it.streamId) }
+                    }
+                }
+            }
+            if (ready.isEmpty() && failures > 0) throw IOException("Live channels failed to load")
+            val page = List(minOf(pageSize, ready.size)) { ready.removeFirst() }
+            page to (ready.isNotEmpty() || queue.isNotEmpty())
+        }
     }
 
     /**
@@ -161,6 +197,9 @@ class LiveRepository(
     private fun selected(): List<String> = regions.invoke().ifEmpty { DEFAULT_LIVE_REGIONS }
 
     private fun LiveCategory.region(): String = LiveNaming.region(rawName).first
+
+    private fun LiveCategory.contentType(): String =
+        LiveNaming.contentType(LiveNaming.clean(LiveNaming.region(rawName).second))
 
     private fun List<LiveCategory>.regionIds(): Map<String, String> =
         associate { it.id to it.region() }

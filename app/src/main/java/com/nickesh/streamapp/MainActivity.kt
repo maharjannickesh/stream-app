@@ -41,6 +41,7 @@ import com.nickesh.streamapp.data.LiveCatalog
 import com.nickesh.streamapp.data.LiveRepository
 import com.nickesh.streamapp.data.PlayableTitle
 import com.nickesh.streamapp.data.ProviderCatalog
+import com.nickesh.streamapp.data.Region
 import com.nickesh.streamapp.data.ResumeItem
 import com.nickesh.streamapp.data.ResumeStore
 import com.nickesh.streamapp.data.ServicesRepository
@@ -51,9 +52,13 @@ import com.nickesh.streamapp.data.movieResume
 import com.nickesh.streamapp.home.HomeScreen
 import com.nickesh.streamapp.home.HomeViewModel
 import com.nickesh.streamapp.home.MenuItem
+import com.nickesh.streamapp.live.CountriesPage
+import com.nickesh.streamapp.live.LiveCountryScreen
+import com.nickesh.streamapp.live.LiveGridViewModel
 import com.nickesh.streamapp.live.LiveHome
+import com.nickesh.streamapp.live.LiveLoadViewModel
+import com.nickesh.streamapp.live.LiveSectionScreen
 import com.nickesh.streamapp.live.LiveScreen
-import com.nickesh.streamapp.live.LiveStubScreen
 import com.nickesh.streamapp.live.LiveViewModel
 import com.nickesh.streamapp.nav.Navigator
 import com.nickesh.streamapp.nav.Screen
@@ -76,6 +81,8 @@ import java.io.File
 import okhttp3.OkHttpClient
 
 private const val DESIGN_WIDTH = 1920f
+// Twelve rows of a live grid.
+private const val LIVE_PAGE_SIZE = 60
 
 /** Holds the screen stack across activity recreation. */
 class NavViewModel : ViewModel() {
@@ -265,9 +272,30 @@ class MainActivity : ComponentActivity() {
                     onOpenCountry = navigator::openCountry,
                     onOpenSection = navigator::openSection,
                 )
-                // One stub for all three until their screens are built.
-                Screen.LiveCountries, is Screen.LiveCountry, is Screen.LiveSection ->
-                    LiveStubScreen(active = section, onSelect = navigator::selectSection)
+                Screen.LiveCountries -> CountriesPage(
+                    vm = countriesViewModel(),
+                    onOpen = navigator::openCountry,
+                    onBack = back,
+                )
+                is Screen.LiveCountry -> key(stateKey(top)) {
+                    // A local: the view model that keeps this outlives the activity.
+                    val repo = liveRepo
+                    val region = top.region
+                    LiveCountryScreen(
+                        region = region,
+                        load = { repo.countryChannels(region) },
+                        onPlay = { ch -> play(xtream.liveUrl(ch.streamId), ch.name, null, true) },
+                        onBack = back,
+                    )
+                }
+                is Screen.LiveSection -> key(stateKey(top)) {
+                    LiveSectionScreen(
+                        type = top.type,
+                        vm = liveSectionViewModel(top.type),
+                        onPlay = { ch -> play(xtream.liveUrl(ch.streamId), ch.name, null, true) },
+                        onBack = back,
+                    )
+                }
                 is Screen.Player -> PlayerScreen(
                     top.url,
                     top.label,
@@ -337,6 +365,19 @@ class MainActivity : ComponentActivity() {
                     ) == 0f
                 },
             )
+        }
+
+    @Composable
+    private fun countriesViewModel(): LiveLoadViewModel<List<Region>> =
+        viewModel(key = stateKey(Screen.LiveCountries)) {
+            val repo = liveRepo
+            LiveLoadViewModel(repo::regions)
+        }
+
+    @Composable
+    private fun liveSectionViewModel(type: String): LiveGridViewModel =
+        viewModel(key = stateKey(Screen.LiveSection(type))) {
+            LiveGridViewModel(page = liveRepo.sectionPager(type, LIVE_PAGE_SIZE))
         }
 
     @Composable

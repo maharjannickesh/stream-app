@@ -111,6 +111,23 @@ class LiveNamingTest {
     }
 
     @Test
+    fun flag_mapsTheSmallerCountries() {
+        assertEquals(
+            listOf("🇦🇱", "🇩🇰", "🇬🇷", "🇳🇴", "🇵🇹", "🇧🇪"),
+            listOf("AL", "DK", "GR", "NO", "PT", "BE").map(LiveNaming::flag),
+        )
+    }
+
+    @Test
+    fun regionNames_areFullNamesOrElseTheCode() {
+        assertEquals("United States", RegionNames.of("US"))
+        assertEquals("Arabic", RegionNames.of("AR"))
+        assertEquals("Belgium", RegionNames.of("BE"))
+        assertEquals("Albania", RegionNames.of("AL"))
+        assertEquals("ZZ", RegionNames.of("ZZ"))
+    }
+
+    @Test
     fun defaultRegions() {
         assertEquals(listOf("US", "UK", "NEPAL"), DEFAULT_LIVE_REGIONS)
     }

@@ -62,8 +62,9 @@ fun ChannelRail(
     onFocused: () -> Unit = {},
     onUp: () -> Unit = {},
     onDown: () -> Unit = {},
+    limit: Int = RAIL_LIMIT,
 ) {
-    val shown = channels.take(RAIL_LIMIT)
+    val shown = channels.take(limit)
     Rail(title, shown, { it.streamId }, onSeeAll, modifier, entryFocus, onFocused, onUp, onDown) {
             channel, cardModifier ->
         ChannelCard(

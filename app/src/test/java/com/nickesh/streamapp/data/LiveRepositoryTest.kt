@@ -355,4 +355,59 @@ class LiveRepositoryTest {
         assertNull(repo.backdropFor("   "))
         assertEquals(emptyList<Pair<Kind, String>>(), tmdb.searched)
     }
+
+    @Test
+    fun `a section pages through its categories only as far as needed`() = runTest {
+        category("1", "US| SPORTS A", *numbered(1..3))
+        category("2", "US| NEWS", *numbered(90..91))
+        category("3", "DE| SPORTS", *numbered(80..81))
+        category("4", "UK| SPORTS", *numbered(3..5))
+        for (n in 5..12) category("$n", "UK| SPORTS $n", (100 + n) to "CH $n")
+        val page = repo.sectionPager("Sports", pageSize = 2)
+
+        val (first, more) = page(1)
+
+        assertEquals(listOf(1, 2), first.ids())
+        assertTrue(more)
+        assertTrue("2" !in requests && "3" !in requests && "12" !in requests)
+        val rest = generateSequence { runBlocking { page(2) } }.takeWhileInclusive { it.second }
+        assertEquals(
+            listOf(3, 4, 5) + (105..112).toList(),
+            rest.flatMap { it.first }.map { it.streamId },
+        )
+    }
+
+    private fun <T> Sequence<T>.takeWhileInclusive(more: (T) -> Boolean): List<T> {
+        val taken = mutableListOf<T>()
+        for (item in this) {
+            taken += item
+            if (!more(item)) break
+        }
+        return taken
+    }
+
+    @Test
+    fun `a failed category is left for later and then thrown`() = runTest {
+        category("1", "US| SPORTS A", *numbered(1..2))
+        category("2", "US| SPORTS B", *numbered(3..4))
+        failing += "1"
+        val page = repo.sectionPager("Sports", pageSize = 10)
+
+        val (first, more) = page(1)
+        assertEquals(listOf(3, 4), first.ids())
+        assertTrue(more)
+        assertThrows(IOException::class.java) { runBlocking { page(2) } }
+
+        failing.clear()
+        val (second, moreAfter) = page(2)
+        assertEquals(listOf(1, 2), second.ids())
+        assertEquals(false, moreAfter)
+    }
+
+    @Test
+    fun `a section with no categories is an empty last page`() = runTest {
+        sample()
+
+        assertEquals(emptyList<Channel>() to false, repo.sectionPager("Music", 10)(1))
+    }
 }

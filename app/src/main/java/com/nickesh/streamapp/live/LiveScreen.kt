@@ -74,7 +74,7 @@ private const val ON_NAV = -1
 private const val LOAD_FAILED = "Couldn't load Live TV. Check your connection and try again."
 
 @OptIn(ExperimentalFoundationApi::class)
-private val NoAutoScroll = object : BringIntoViewSpec {
+internal val NoAutoScroll = object : BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = 0f
 }
 
@@ -361,36 +361,6 @@ private fun Failure(
                         key == Key.DirectionLeft || key == Key.DirectionRight
                 },
             onClick = onRetry,
-        )
-    }
-}
-
-/** A stand-in for the country and section pages until they are built. */
-@Composable
-fun LiveStubScreen(active: MenuItem, onSelect: (MenuItem) -> Unit) {
-    val menuFocus = remember { FocusRequester() }
-
-    // Focus stays on the pill; there is nothing below to move to.
-    LaunchedEffect(active) {
-        withFrameNanos {}
-        menuFocus.requestFocus()
-    }
-
-    Box(Modifier.fillMaxSize().background(Tokens.Background)) {
-        Column(
-            Modifier.align(Alignment.Center),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            CircularProgressIndicator(color = Tokens.Text)
-            Text("Live TV", color = Tokens.Text, fontSize = 64.sp, fontWeight = FontWeight.Bold)
-        }
-        TopMenu(
-            active = active,
-            menuFocus = menuFocus,
-            onSelect = onSelect,
-            onFocused = {},
-            onDown = {},
         )
     }
 }
