@@ -481,7 +481,7 @@ private fun subtitleRenderers(context: Context) = object : DefaultRenderersFacto
 private fun Player.addSubtitle(url: String, subtitle: Subtitle, position: Long = currentPosition) {
     val track = MediaItem.SubtitleConfiguration.Builder(subtitle.url.toUri())
         .setId(SUBTITLE_ID)
-        .setMimeType(MimeTypes.TEXT_VTT)
+        .setMimeType(subtitleMimeType(subtitle.format, subtitle.url))
         .setLanguage(subtitle.language.ifEmpty { null })
         .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
         .build()
