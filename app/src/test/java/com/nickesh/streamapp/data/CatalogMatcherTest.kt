@@ -158,4 +158,44 @@ class CatalogMatcherTest {
 
         assertEquals(emptyList<ProviderEntry>(), matcher.copies(Kind.MOVIE, 5))
     }
+
+    private fun copies(vararg qualities: String?) =
+        qualities.mapIndexed { i, q -> entry(i + 1, "Dune", quality = q) }
+
+    private val ladder = copies("4K", "1080p", "720p", "SD")
+
+    @Test
+    fun preferredSource_noCap_isTheHighest() {
+        assertEquals("4K", preferredSource(ladder, null).quality)
+    }
+
+    @Test
+    fun preferredSource_takesTheCappedQuality() {
+        assertEquals("720p", preferredSource(ladder, "720p").quality)
+    }
+
+    @Test
+    fun preferredSource_takesTheHighestBelowTheCap() {
+        assertEquals("SD", preferredSource(copies("4K", "SD"), "720p").quality)
+    }
+
+    @Test
+    fun preferredSource_allAboveCap_isTheLowestTagged() {
+        assertEquals("1080p", preferredSource(copies("4K", "1080p", null), "720p").quality)
+    }
+
+    @Test
+    fun preferredSource_neverPromotesAnUntaggedCopy() {
+        assertEquals("1080p", preferredSource(copies("1080p", null), "SD").quality)
+    }
+
+    @Test
+    fun preferredSource_onlyUntagged_isTheFirst() {
+        assertEquals(1, preferredSource(copies(null, null), "720p").id)
+    }
+
+    @Test
+    fun preferredSource_unknownCap_isTheHighest() {
+        assertEquals("4K", preferredSource(ladder, "480p").quality)
+    }
 }

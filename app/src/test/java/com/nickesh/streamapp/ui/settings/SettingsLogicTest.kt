@@ -121,4 +121,32 @@ class SettingsLogicTest {
         assertEquals("Update library", updateLibraryLabel(RefreshState.Done(1L)))
         assertEquals("Update library", updateLibraryLabel(RefreshState.Failed))
     }
+
+    @Test
+    fun `max quality cycles from highest down and back`() {
+        assertEquals("1080p", nextQuality(null))
+        assertEquals("720p", nextQuality("1080p"))
+        assertEquals("SD", nextQuality("720p"))
+        assertEquals(null, nextQuality("SD"))
+        assertEquals(null, nextQuality("480p"))
+    }
+
+    @Test
+    fun `max quality labels`() {
+        assertEquals("Highest", qualityLabel(null))
+        assertEquals("1080p", qualityLabel("1080p"))
+        assertEquals("720p", qualityLabel("720p"))
+        assertEquals("SD", qualityLabel("SD"))
+        assertEquals("Highest", qualityLabel("480p"))
+    }
+
+    @Test
+    fun `saving a max quality keeps what was cached`() {
+        val capped = draftToSave(config.copy(maxQuality = "720p"), config)
+
+        assertEquals("720p", capped.maxQuality)
+        assertFalse(needsRebuild(config, capped))
+        assertFalse(accountChanged(config, capped))
+        assertFalse(serverChanged(config, capped))
+    }
 }

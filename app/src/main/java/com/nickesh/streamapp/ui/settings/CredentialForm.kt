@@ -114,8 +114,12 @@ internal fun CredentialForm(
         if (showSubtitles) {
             Section("Subtitles · Wyzie")
             TextRow("Wyzie API key", draft.wyzieKey, FieldType.KEY) { edit(draft.copy(wyzieKey = it)) }
-            ChoiceRow("Default language", languageName(draft.subtitleLang), down = saveFocus) {
+            ChoiceRow("Default language", languageName(draft.subtitleLang)) {
                 edit(draft.copy(subtitleLang = nextLanguage(draft.subtitleLang)))
+            }
+            Section("Playback")
+            ChoiceRow("Max quality", qualityLabel(draft.maxQuality), down = saveFocus) {
+                edit(draft.copy(maxQuality = nextQuality(draft.maxQuality)))
             }
         }
         Row(
@@ -237,7 +241,12 @@ private fun TextRow(
 
 /** A row whose OK steps to the next value, so nothing has to be typed. */
 @Composable
-private fun ChoiceRow(label: String, value: String, down: FocusRequester, onClick: () -> Unit) {
+private fun ChoiceRow(
+    label: String,
+    value: String,
+    down: FocusRequester = FocusRequester.Default,
+    onClick: () -> Unit,
+) {
     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         FieldFrame(
             label,
