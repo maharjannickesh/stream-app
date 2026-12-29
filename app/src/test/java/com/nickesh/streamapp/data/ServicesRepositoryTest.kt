@@ -79,7 +79,7 @@ class ServicesRepositoryTest {
     }
 
     @Test
-    fun `category home caps the hero at six and a rail at eighteen`() = runTest {
+    fun `category home caps the hero at six and a rail at ten`() = runTest {
         val source = FakeSource(
             onTrending = { (1..10).map { title(it) } },
             onDiscover = { _, page -> page(1..30, page, totalPages = 9) },
@@ -88,7 +88,7 @@ class ServicesRepositoryTest {
         val home = repo(source, ids = 1..30).categoryHome(Kind.MOVIE)
 
         assertEquals((1..6).toList(), home.hero.ids())
-        assertEquals((1..18).toList(), home.rails.single().titles.ids())
+        assertEquals((1..10).toList(), home.rails.single().titles.ids())
         assertEquals(listOf(10 to 1), source.discovered)
     }
 
@@ -96,13 +96,13 @@ class ServicesRepositoryTest {
     fun `a thin rail takes a second page and drops repeats`() = runTest {
         val source = FakeSource(
             onDiscover = { _, page ->
-                page(if (page == 1) 1..10 else 6..25, page, totalPages = 9)
+                page(if (page == 1) 1..8 else 5..25, page, totalPages = 9)
             },
         )
 
         val home = repo(source, ids = 1..25).categoryHome(Kind.MOVIE)
 
-        assertEquals((1..18).toList(), home.rails.single().titles.ids())
+        assertEquals((1..10).toList(), home.rails.single().titles.ids())
         assertEquals(listOf(10 to 1, 10 to 2), source.discovered)
     }
 

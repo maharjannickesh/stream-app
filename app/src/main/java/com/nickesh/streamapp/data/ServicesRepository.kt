@@ -11,7 +11,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 private const val MAX_HERO = 6
-private const val RAIL_LIMIT = 18
+private const val RAIL_LIMIT = 10
 // A genre the provider barely carries would otherwise page through all of TMDB.
 private const val MAX_RAIL_PAGES = 2
 
