@@ -14,7 +14,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,9 +30,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nickesh.streamapp.companion.CompanionCard
 import com.nickesh.streamapp.config.AppConfig
 import com.nickesh.streamapp.config.Config
+import com.nickesh.streamapp.data.Continent
 import com.nickesh.streamapp.data.DEFAULT_LIVE_REGIONS
 import com.nickesh.streamapp.data.LiveNaming
 import com.nickesh.streamapp.data.Region
+import com.nickesh.streamapp.data.groupByContinent
 import com.nickesh.streamapp.home.MenuItem
 import com.nickesh.streamapp.home.NavHeight
 import com.nickesh.streamapp.home.TopMenu
@@ -113,7 +118,17 @@ private fun LibrarySection(state: RefreshState, onUpdate: () -> Unit, modifier: 
     }
 }
 
-/** The provider's regions, each turned on or off with OK. A change is saved at once. */
+/** The continents that start open: those with a region that is on. */
+internal fun initiallyExpandedContinents(
+    groups: List<Pair<Continent, List<Region>>>,
+    chosen: Set<String>,
+): Set<Continent> =
+    groups.filter { (_, regions) -> regions.any { it.code in chosen } }.map { it.first }.toSet()
+
+/**
+ * The provider's regions under their continents, each turned on or off with OK. A change is saved
+ * at once.
+ */
 @Composable
 private fun LiveRegions(
     config: AppConfig,
@@ -135,17 +150,72 @@ private fun LiveRegions(
                 Text("Couldn't load regions.", color = Tokens.Text, fontSize = 22.sp)
                 PillButton("Retry", onClick = vm::retry)
             }
-            is Loaded.Ready -> current.value.forEach { region ->
-                RegionRow(region, on = region.code in chosen) {
-                    // Read at the press, so nothing saved since this was drawn is undone.
-                    val latest = Config.current()
-                    val selected = latest.liveRegions.ifEmpty { DEFAULT_LIVE_REGIONS }
-                    Config.update(
-                        latest.copy(liveRegions = liveRegionsAfterToggle(selected, region.code)),
-                    )
+            is Loaded.Ready -> {
+                val groups = remember(current.value) { groupByContinent(current.value) }
+                // Seeded once, so turning a region on or off leaves the groups as they are.
+                var expanded by remember {
+                    mutableStateOf(initiallyExpandedContinents(groups, chosen.toSet()))
+                }
+                groups.forEach { (continent, regions) ->
+                    val open = continent in expanded
+                    key(continent) {
+                        ContinentRow(
+                            continent,
+                            on = regions.count { it.code in chosen },
+                            total = regions.size,
+                            expanded = open,
+                        ) { expanded = if (open) expanded - continent else expanded + continent }
+                        if (open) {
+                            regions.forEach { region ->
+                                key(region.code) {
+                                    RegionRow(region, on = region.code in chosen) {
+                                        // Read at the press, so nothing saved since this was drawn is undone.
+                                        val latest = Config.current()
+                                        val selected = latest.liveRegions.ifEmpty { DEFAULT_LIVE_REGIONS }
+                                        Config.update(
+                                            latest.copy(liveRegions = liveRegionsAfterToggle(selected, region.code)),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+/** A continent's header: how many of its regions are on; OK shows or hides them. */
+@Composable
+private fun ContinentRow(
+    continent: Continent,
+    on: Int,
+    total: Int,
+    expanded: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        FieldFrame(
+            "${continent.glyph}  ${continent.display}",
+            Modifier.weight(1f).fieldFocusable(onClick),
+        ) {
+            Box(Modifier.weight(1f))
+            Text(
+                "$on of $total on",
+                Modifier.padding(end = 32.dp),
+                color = if (on > 0) Tokens.Success else Tokens.TextSecondary,
+                fontSize = 18.sp,
+            )
+            // As wide as a region's On/Off, so the columns line up.
+            Text(
+                if (expanded) "▾" else "▸",
+                Modifier.width(70.dp),
+                color = Tokens.TextSecondary,
+                fontSize = 22.sp,
+            )
+        }
+        Box(Modifier.width(AsideWidth))
     }
 }
 
