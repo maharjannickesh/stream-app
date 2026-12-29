@@ -15,6 +15,7 @@ import com.nickesh.streamapp.data.TitleDetails
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -67,6 +68,9 @@ class HomeViewModel(
 
     private val fetching = mutableSetOf<TitleKey>()
 
+    private var refreshJob: Job? = null
+    private var libraryGeneration = 0
+
     /** For the loader, which shows before there is any [state] to carry it. */
     val motionReduced: Boolean get() = reduceMotion()
 
@@ -106,6 +110,16 @@ class HomeViewModel(
         fetchHome()
     }
 
+    /**
+     * Brings the page up to library [generation], behind what is on screen. Asking again for the
+     * same one does nothing.
+     */
+    fun refreshLibrary(generation: Int) {
+        if (generation == libraryGeneration) return
+        libraryGeneration = generation
+        refreshInBackground()
+    }
+
     private fun refreshResumeItems() {
         viewModelScope.launch {
             _resumeItems.value = withContext(io) { resumeStore.inProgress() }
@@ -138,7 +152,9 @@ class HomeViewModel(
 
     /** A failed or empty refresh is ignored: what is on screen still works. */
     private fun refreshInBackground() {
-        viewModelScope.launch {
+        // One still running may be matching against the library this one replaces.
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
             val result = loadHome()
             if (result is HomeLoad.Ready && !result.content.isEmpty()) {
                 applyRefresh(result.content)

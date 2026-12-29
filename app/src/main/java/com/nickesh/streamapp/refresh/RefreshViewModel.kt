@@ -50,6 +50,13 @@ class RefreshViewModel(
     /** Sent once for each run that replaced the library. */
     val refreshed: SharedFlow<Unit> = _refreshed.asSharedFlow()
 
+    /**
+     * How many runs have replaced the library. A screen that was away when [refreshed] was sent
+     * compares this with what it last loaded.
+     */
+    var generation = 0
+        private set
+
     fun refresh() {
         if (_state.value == RefreshState.Refreshing) return
         _state.value = RefreshState.Refreshing
@@ -71,6 +78,7 @@ class RefreshViewModel(
                     // The class only, here and below: request URLs carry the account.
                     log("Live refresh failed: ${e::class.simpleName}")
                 }
+                generation++
                 _refreshed.emit(Unit)
                 _state.value = RefreshState.Done(now())
             } catch (e: CancellationException) {

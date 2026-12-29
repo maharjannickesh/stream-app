@@ -49,6 +49,7 @@ import com.nickesh.streamapp.ui.PillButton
 import com.nickesh.streamapp.ui.onDpad
 import com.nickesh.streamapp.ui.theme.Tokens
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.SharedFlow
 
 // At rest the posters end at 1013 (1023 focused), inside the bottom safe area, and the row's
 // label starts well under the slideshow's buttons.
@@ -68,6 +69,8 @@ fun HomeScreen(
     onResume: (ResumeItem) -> Unit,
     active: MenuItem,
     onSelect: (MenuItem) -> Unit,
+    refreshed: SharedFlow<Unit>,
+    libraryGeneration: () -> Int,
 ) {
     val load by vm.load.collectAsStateWithLifecycle()
     val content = (load as? HomeLoad.Ready)?.content
@@ -81,6 +84,12 @@ fun HomeScreen(
     // A key was pressed on the nav while there was no content, so the focus there is the user's own.
     var navUsed by remember { mutableStateOf(false) }
     val userOnNav = { navUsed && navFocused }
+
+    // Also on arrival: a run that ended while this screen was away had nobody to tell.
+    LaunchedEffect(vm) {
+        vm.refreshLibrary(libraryGeneration())
+        refreshed.collect { vm.refreshLibrary(libraryGeneration()) }
+    }
 
     // The loader has nothing to focus, so the nav takes it.
     if (load == HomeLoad.Loading) {

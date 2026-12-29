@@ -10,8 +10,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -20,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalDensity
@@ -28,6 +31,7 @@ import androidx.compose.ui.unit.Density
 import com.nickesh.streamapp.ui.theme.Outfit
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -53,7 +57,6 @@ import com.nickesh.streamapp.data.ServicesRepository
 import com.nickesh.streamapp.data.TitleSource
 import com.nickesh.streamapp.data.TmdbClient
 import com.nickesh.streamapp.data.XtreamClient
-import com.nickesh.streamapp.data.clearContentCaches
 import com.nickesh.streamapp.data.clearForAccountChange
 import com.nickesh.streamapp.data.movieResume
 import com.nickesh.streamapp.home.HomeScreen
@@ -73,11 +76,16 @@ import com.nickesh.streamapp.nav.Navigator
 import com.nickesh.streamapp.nav.Screen
 import com.nickesh.streamapp.nav.sectionOf
 import com.nickesh.streamapp.player.PlayerScreen
+import com.nickesh.streamapp.refresh.PROACTIVE_THRESHOLD_MS
 import com.nickesh.streamapp.refresh.RefreshState
+import com.nickesh.streamapp.refresh.RefreshViewModel
+import com.nickesh.streamapp.refresh.shouldRefreshOnResume
 import com.nickesh.streamapp.services.CategoryScreen
 import com.nickesh.streamapp.services.CategoryViewModel
 import com.nickesh.streamapp.services.GenreGridScreen
 import com.nickesh.streamapp.services.GenreViewModel
+import com.nickesh.streamapp.services.RefreshToast
+import com.nickesh.streamapp.services.RefreshToastView
 import com.nickesh.streamapp.services.SearchViewModel
 import com.nickesh.streamapp.title.TitleScreen
 import com.nickesh.streamapp.title.TitleViewModel
@@ -89,6 +97,8 @@ import com.nickesh.streamapp.ui.settings.needsRebuild
 import com.nickesh.streamapp.ui.settings.regionsSignature
 import com.nickesh.streamapp.ui.settings.serverChanged
 import com.nickesh.streamapp.ui.settings.shouldClearLiveSaves
+import com.nickesh.streamapp.ui.theme.Tokens
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
 private const val DESIGN_WIDTH = 1920f
@@ -166,6 +176,26 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // One for the whole activity, so there is only ever one run.
+    private val refreshVm: RefreshViewModel by viewModels {
+        viewModelFactory {
+            initializer {
+                // Locals: the view model outlives the activity.
+                val cat = catalog
+                val idx = catalogIndex
+                val live = liveCatalog
+                RefreshViewModel(
+                    refreshCatalog = { cat.refresh() },
+                    rebuildIndex = { idx.rebuild(it) },
+                    refreshLive = {
+                        live.refreshCategories()
+                        live.invalidateChannels()
+                    },
+                )
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Config.init(applicationContext)
@@ -199,15 +229,27 @@ class MainActivity : ComponentActivity() {
         recreate()
     }
 
-    /** Fetches all content again, for the same account: the user's own data stays. */
-    private fun refreshAllContent() {
-        // The application's, so that it outlives the recreate.
-        Toast.makeText(applicationContext, "Refreshing all content…", Toast.LENGTH_SHORT).show()
-        // First, so nothing still queued in a view model writes old content back. It also drops
-        // what they and the old catalogs hold in memory, once recreate() builds new ones.
-        viewModelStore.clear()
-        clearContentCaches(applicationContext.cacheDir)
-        recreate()
+    /** A library nearly a day old is refreshed behind whatever is on screen. */
+    override fun onResume() {
+        super.onResume()
+        lifecycleScope.launch {
+            // No age means no cache yet: the first load fetches it, behind its own loader.
+            if (shouldRefreshOnResume(catalog.ageMs(), PROACTIVE_THRESHOLD_MS)) refreshVm.refresh()
+        }
+    }
+
+    /** Says when a library refresh starts and how it ended. */
+    @Composable
+    private fun RefreshToasts(state: RefreshState) {
+        LaunchedEffect(state) {
+            val message = when (state) {
+                RefreshState.Idle -> return@LaunchedEffect
+                RefreshState.Refreshing -> "Updating your library…"
+                is RefreshState.Done -> "Library updated"
+                RefreshState.Failed -> "Couldn't update — still using your saved library"
+            }
+            Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show()
+        }
     }
 
     /**
@@ -245,114 +287,129 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        val refreshState by refreshVm.state.collectAsStateWithLifecycle()
+        RefreshToasts(refreshState)
+
         // Back unstacks, then goes Home from another section, and only on Home leaves the app.
         BackHandler(enabled = stack.size > 1 || section != MenuItem.HOME) {
             if (stack.size > 1) back() else navigator.selectSection(MenuItem.HOME)
         }
-        saved.SaveableStateProvider(stateKey(top)) {
-            when (top) {
-                Screen.Home -> HomeScreen(
-                    home,
-                    onOpenTitle = open,
-                    onPlay = playSlide,
-                    onResume = { item ->
-                        playVod(xtream.resumeUrl(item.kind, item.streamId, item.container), item.title, item)
-                    },
-                    active = section,
-                    onSelect = navigator::selectSection,
-                )
-                Screen.Settings -> SettingsScreen(
-                    http,
-                    regions = countriesViewModel(remember { LiveCatalog.invalidations }),
-                    onSelect = navigator::selectSection,
-                    refreshState = RefreshState.Idle,
-                    onUpdateLibrary = {},
-                )
-                Screen.Setup -> SetupScreen(http)
-                is Screen.Title -> key(stateKey(top)) {
-                    TitleScreen(titleViewModel(top.title), onPlay = playVod, onTrailer = ::openTrailer)
-                }
-                is Screen.Placeholder -> PlaceholderScreen(
-                    active = section,
-                    onSelect = navigator::selectSection,
-                )
-                is Screen.Category -> key(stateKey(top)) {
-                    CategoryScreen(
-                        vm = categoryViewModel(top.kind),
-                        searchVm = searchViewModel(top.kind),
-                        active = section,
-                        menuFocus = remember { FocusRequester() },
-                        onSelect = navigator::selectSection,
+        Box(Modifier.fillMaxSize()) {
+            saved.SaveableStateProvider(stateKey(top)) {
+                when (top) {
+                    Screen.Home -> HomeScreen(
+                        home,
                         onOpenTitle = open,
                         onPlay = playSlide,
-                        onSeeAll = { id, name -> navigator.openGenre(top.kind, id, name) },
-                    )
-                }
-                is Screen.Genre -> key(stateKey(top)) {
-                    GenreGridScreen(
-                        name = top.name,
-                        vm = genreViewModel(top.kind, top.genreId),
+                        onResume = { item ->
+                            playVod(xtream.resumeUrl(item.kind, item.streamId, item.container), item.title, item)
+                        },
                         active = section,
-                        menuFocus = remember { FocusRequester() },
                         onSelect = navigator::selectSection,
-                        onOpenTitle = open,
-                        onBack = back,
+                        refreshed = refreshVm.refreshed,
+                        libraryGeneration = { refreshVm.generation },
                     )
-                }
-                Screen.Live -> {
-                    val vm = liveViewModel()
-                    LaunchedEffect(vm) {
-                        // It may be one kept from before the regions were last changed.
-                        vm.refreshShelves()
-                        // And channels may have been added since it loaded.
-                        vm.revalidate()
+                    Screen.Settings -> SettingsScreen(
+                        http,
+                        regions = countriesViewModel(remember { LiveCatalog.invalidations }),
+                        onSelect = navigator::selectSection,
+                        refreshState = refreshState,
+                        onUpdateLibrary = { refreshVm.refresh() },
+                    )
+                    Screen.Setup -> SetupScreen(http)
+                    is Screen.Title -> key(stateKey(top)) {
+                        TitleScreen(titleViewModel(top.title), onPlay = playVod, onTrailer = ::openTrailer)
                     }
-                    LiveScreen(
-                        vm = vm,
-                        searchVm = liveSearchViewModel(),
+                    is Screen.Placeholder -> PlaceholderScreen(
                         active = section,
                         onSelect = navigator::selectSection,
-                        onPlay = recordingPlayer(playChannel),
-                        onOpenCountries = navigator::openCountries,
-                        onOpenCountry = navigator::openCountry,
-                        onOpenSection = navigator::openSection,
                     )
-                }
-                Screen.LiveCountries -> CountriesPage(
-                    vm = countriesViewModel(remember { LiveCatalog.invalidations }),
-                    onOpen = navigator::openCountry,
-                    onBack = back,
-                )
-                is Screen.LiveCountry -> key(stateKey(top)) {
-                    // A local: the view model that keeps this outlives the activity.
-                    val repo = liveRepo
-                    val region = top.region
-                    LiveCountryScreen(
-                        region = region,
-                        invalidations = remember { LiveCatalog.invalidations },
-                        load = { repo.countryChannels(region) },
-                        onPlay = recordingPlayer(playChannel),
+                    is Screen.Category -> key(stateKey(top)) {
+                        CategoryScreen(
+                            vm = categoryViewModel(top.kind),
+                            searchVm = searchViewModel(top.kind),
+                            active = section,
+                            menuFocus = remember { FocusRequester() },
+                            onSelect = navigator::selectSection,
+                            onOpenTitle = open,
+                            onPlay = playSlide,
+                            onSeeAll = { id, name -> navigator.openGenre(top.kind, id, name) },
+                            refreshed = refreshVm.refreshed,
+                            libraryGeneration = { refreshVm.generation },
+                        )
+                    }
+                    is Screen.Genre -> key(stateKey(top)) {
+                        GenreGridScreen(
+                            name = top.name,
+                            vm = genreViewModel(top.kind, top.genreId),
+                            active = section,
+                            menuFocus = remember { FocusRequester() },
+                            onSelect = navigator::selectSection,
+                            onOpenTitle = open,
+                            onBack = back,
+                        )
+                    }
+                    Screen.Live -> {
+                        val vm = liveViewModel()
+                        LaunchedEffect(vm) {
+                            // It may be one kept from before the regions were last changed.
+                            vm.refreshShelves()
+                            // And channels may have been added since it loaded.
+                            vm.revalidate()
+                        }
+                        LiveScreen(
+                            vm = vm,
+                            searchVm = liveSearchViewModel(),
+                            active = section,
+                            onSelect = navigator::selectSection,
+                            onPlay = recordingPlayer(playChannel),
+                            onOpenCountries = navigator::openCountries,
+                            onOpenCountry = navigator::openCountry,
+                            onOpenSection = navigator::openSection,
+                        )
+                    }
+                    Screen.LiveCountries -> CountriesPage(
+                        vm = countriesViewModel(remember { LiveCatalog.invalidations }),
+                        onOpen = navigator::openCountry,
                         onBack = back,
                     )
-                }
-                is Screen.LiveSection -> key(stateKey(top)) {
-                    LiveSectionScreen(
-                        type = top.type,
-                        vm = liveSectionViewModel(
-                            top.type,
-                            remember { LiveCatalog.invalidations },
-                        ),
-                        onPlay = recordingPlayer(playChannel),
-                        onBack = back,
+                    is Screen.LiveCountry -> key(stateKey(top)) {
+                        // A local: the view model that keeps this outlives the activity.
+                        val repo = liveRepo
+                        val region = top.region
+                        LiveCountryScreen(
+                            region = region,
+                            invalidations = remember { LiveCatalog.invalidations },
+                            load = { repo.countryChannels(region) },
+                            onPlay = recordingPlayer(playChannel),
+                            onBack = back,
+                        )
+                    }
+                    is Screen.LiveSection -> key(stateKey(top)) {
+                        LiveSectionScreen(
+                            type = top.type,
+                            vm = liveSectionViewModel(
+                                top.type,
+                                remember { LiveCatalog.invalidations },
+                            ),
+                            onPlay = recordingPlayer(playChannel),
+                            onBack = back,
+                        )
+                    }
+                    is Screen.Player -> PlayerScreen(
+                        top.url,
+                        top.label,
+                        top.resume,
+                        resumeStore,
+                        onExit = back,
+                        live = top.live,
                     )
                 }
-                is Screen.Player -> PlayerScreen(
-                    top.url,
-                    top.label,
-                    top.resume,
-                    resumeStore,
-                    onExit = back,
-                    live = top.live,
+            }
+            if (refreshState == RefreshState.Refreshing && hasTopMenu(top)) {
+                RefreshToastView(
+                    RefreshToast("Refreshing…", Tokens.Text),
+                    Modifier.align(Alignment.TopStart).padding(start = Tokens.SafeH, top = Tokens.SafeV),
                 )
             }
         }
@@ -491,6 +548,16 @@ private fun stateKey(screen: Screen): String = when (screen) {
     is Screen.LiveCountry -> "live-country-${screen.region}"
     is Screen.LiveSection -> "live-section-${screen.type}"
     is Screen.Player -> "player"
+}
+
+/** The screens with the nav across the top, which have room beside it. */
+private fun hasTopMenu(screen: Screen): Boolean = when (screen) {
+    Screen.Home, Screen.Settings, Screen.Live,
+    is Screen.Placeholder, is Screen.Category, is Screen.Genre,
+    -> true
+    Screen.Setup, Screen.LiveCountries,
+    is Screen.LiveCountry, is Screen.LiveSection, is Screen.Title, is Screen.Player,
+    -> false
 }
 
 private fun chosenLiveRegions(): List<String> =

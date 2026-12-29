@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.SharedFlow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nickesh.streamapp.data.CategoryHome
 import com.nickesh.streamapp.data.PlayableTitle
@@ -96,6 +97,8 @@ fun CategoryScreen(
     onOpenTitle: (PlayableTitle) -> Unit,
     onPlay: (PlayableTitle) -> Unit,
     onSeeAll: (genreId: Int, name: String) -> Unit,
+    refreshed: SharedFlow<Unit>,
+    libraryGeneration: () -> Int,
 ) {
     val load by vm.state.collectAsStateWithLifecycle()
     val searchState by searchVm.state.collectAsStateWithLifecycle()
@@ -134,6 +137,12 @@ fun CategoryScreen(
             delay(REFRESH_TOAST_MS)
             toast = null
         }
+    }
+
+    // Also on arrival: a run that ended while this screen was away had nobody to tell.
+    LaunchedEffect(vm) {
+        vm.refreshLibrary(libraryGeneration())
+        refreshed.collect { vm.refreshLibrary(libraryGeneration()) }
     }
 
     // Back closes search first, before the section's Back (which goes Home).

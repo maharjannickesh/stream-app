@@ -81,6 +81,7 @@ class CategoryViewModel(
 
     private var loadJob: Job? = null
     private var refreshJob: Job? = null
+    private var libraryGeneration = 0
     /** Whether the refresh under way was asked for, and so has to say how it went. */
     private var reportRefresh = false
 
@@ -116,6 +117,19 @@ class CategoryViewModel(
     fun refresh() {
         reportRefresh = true
         _refreshing.value = true
+        startRefresh()
+    }
+
+    /**
+     * Brings the page up to library [generation], saying nothing about how it went. Asking again
+     * for the same one does nothing.
+     */
+    fun refreshLibrary(generation: Int) {
+        if (generation == libraryGeneration) return
+        libraryGeneration = generation
+        // One still running may be matching against the library this one replaces. A refresh the
+        // user asked for is still reported, by the run that takes its place.
+        refreshJob?.cancel()
         startRefresh()
     }
 
