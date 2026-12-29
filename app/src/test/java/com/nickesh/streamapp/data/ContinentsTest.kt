@@ -20,7 +20,7 @@ class ContinentsTest {
     @Test
     fun continentOf_middleEastIsBrokenOutOfAsia() = assertContinent(
         Continent.MIDDLE_EAST,
-        "SA", "AE", "QA", "KW", "BH", "OM", "IL", "JO", "LB", "IQ", "IR", "SY", "YE", "PS",
+        "SA", "AE", "QA", "KW", "OM", "IL", "JO", "LB", "IQ", "IR", "SY", "YE", "PS",
     )
 
     @Test
@@ -32,9 +32,9 @@ class ContinentsTest {
 
     @Test
     fun continentOf_codesTheProviderUsesItsOwnWay() {
-        // Afghanistan, Taiwan, Montenegro, Serbia, Latin America, Suriname, Kurdish, Africa.
+        // Afghanistan, Taiwan, Bosnia, Montenegro, Serbia, Latin America, Suriname, Kurdish, Africa.
         assertContinent(Continent.ASIA, "AG", "TN")
-        assertContinent(Continent.EUROPE, "CG", "SR")
+        assertContinent(Continent.EUROPE, "BH", "CG", "SR")
         assertContinent(Continent.AMERICAS, "LA", "SU")
         assertContinent(Continent.MIDDLE_EAST, "KU")
         assertContinent(Continent.AFRICA, "AFR")

@@ -50,6 +50,7 @@ private val providerCodes = mapOf(
     "AFR" to Continent.AFRICA,
     "KU" to Continent.MIDDLE_EAST, // Kurdish
     "AG" to Continent.ASIA, // Afghanistan
+    "BH" to Continent.EUROPE, // Bosnia
     "TN" to Continent.ASIA, // Taiwan
     "CG" to Continent.EUROPE, // Montenegro
     "SR" to Continent.EUROPE, // Serbia
