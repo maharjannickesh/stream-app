@@ -4,6 +4,7 @@ import com.nickesh.streamapp.data.Continent
 import com.nickesh.streamapp.data.Region
 import com.nickesh.streamapp.data.groupByContinent
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class RegionSubmenuTest {
@@ -20,7 +21,7 @@ class RegionSubmenuTest {
     fun `a continent with every region off starts collapsed`() {
         val expanded = initiallyExpandedContinents(groups, setOf("US"))
 
-        assertEquals(false, Continent.EUROPE in expanded)
+        assertFalse(Continent.EUROPE in expanded)
     }
 
     @Test
