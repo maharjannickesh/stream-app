@@ -30,6 +30,9 @@ sealed interface RefreshState {
     data object Failed : RefreshState
 }
 
+/** What to tell a user who asked for a refresh. */
+enum class ManualOutcome { Started, Done, Failed }
+
 /**
  * Refreshes the library in the background: the catalog, then the index built from it, then Live TV.
  * One run at a time. A Live TV failure does not fail the run.
@@ -57,9 +60,15 @@ class RefreshViewModel(
     var generation = 0
         private set
 
-    fun refresh() {
+    private val _manualOutcome = MutableSharedFlow<ManualOutcome>(extraBufferCapacity = 4)
+
+    /** Sent only for runs the user asked for; an automatic one says nothing. */
+    val manualOutcome: SharedFlow<ManualOutcome> = _manualOutcome.asSharedFlow()
+
+    fun refresh(manual: Boolean = false) {
         if (_state.value == RefreshState.Refreshing) return
         _state.value = RefreshState.Refreshing
+        if (manual) _manualOutcome.tryEmit(ManualOutcome.Started)
         viewModelScope.launch {
             try {
                 val entries = refreshCatalog()
@@ -67,6 +76,7 @@ class RefreshViewModel(
                 if (entries.isEmpty()) {
                     log("Refresh failed: empty catalog")
                     _state.value = RefreshState.Failed
+                    if (manual) _manualOutcome.emit(ManualOutcome.Failed)
                     return@launch
                 }
                 rebuildIndex(entries)
@@ -81,6 +91,7 @@ class RefreshViewModel(
                 generation++
                 _refreshed.emit(Unit)
                 _state.value = RefreshState.Done(now())
+                if (manual) _manualOutcome.emit(ManualOutcome.Done)
             } catch (e: CancellationException) {
                 // Not a failure, but left as Refreshing it would block every later run.
                 _state.value = RefreshState.Idle
@@ -88,6 +99,7 @@ class RefreshViewModel(
             } catch (e: Exception) {
                 log("Refresh failed: ${e::class.simpleName}")
                 _state.value = RefreshState.Failed
+                if (manual) _manualOutcome.emit(ManualOutcome.Failed)
             }
         }
     }

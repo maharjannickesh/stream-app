@@ -76,6 +76,7 @@ import com.nickesh.streamapp.nav.Navigator
 import com.nickesh.streamapp.nav.Screen
 import com.nickesh.streamapp.nav.sectionOf
 import com.nickesh.streamapp.player.PlayerScreen
+import com.nickesh.streamapp.refresh.ManualOutcome
 import com.nickesh.streamapp.refresh.PROACTIVE_THRESHOLD_MS
 import com.nickesh.streamapp.refresh.RefreshState
 import com.nickesh.streamapp.refresh.RefreshViewModel
@@ -238,17 +239,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Says when a library refresh starts and how it ended. */
+    /** Says when a refresh the user asked for starts and how it ended. */
     @Composable
-    private fun RefreshToasts(state: RefreshState) {
-        LaunchedEffect(state) {
-            val message = when (state) {
-                RefreshState.Idle -> return@LaunchedEffect
-                RefreshState.Refreshing -> "Updating your library…"
-                is RefreshState.Done -> "Library updated"
-                RefreshState.Failed -> "Couldn't update — still using your saved library"
+    private fun RefreshToasts() {
+        LaunchedEffect(refreshVm) {
+            refreshVm.manualOutcome.collect { outcome ->
+                val message = when (outcome) {
+                    ManualOutcome.Started -> "Updating your library…"
+                    ManualOutcome.Done -> "Library updated"
+                    ManualOutcome.Failed -> "Couldn't update — still using your saved library"
+                }
+                Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show()
             }
-            Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -288,7 +290,7 @@ class MainActivity : ComponentActivity() {
         }
 
         val refreshState by refreshVm.state.collectAsStateWithLifecycle()
-        RefreshToasts(refreshState)
+        RefreshToasts()
 
         // Back unstacks, then goes Home from another section, and only on Home leaves the app.
         BackHandler(enabled = stack.size > 1 || section != MenuItem.HOME) {
@@ -314,7 +316,7 @@ class MainActivity : ComponentActivity() {
                         regions = countriesViewModel(remember { LiveCatalog.invalidations }),
                         onSelect = navigator::selectSection,
                         refreshState = refreshState,
-                        onUpdateLibrary = { refreshVm.refresh() },
+                        onUpdateLibrary = { refreshVm.refresh(manual = true) },
                     )
                     Screen.Setup -> SetupScreen(http)
                     is Screen.Title -> key(stateKey(top)) {

@@ -32,6 +32,7 @@ class RefreshViewModelTest {
     private val logged = mutableListOf<String>()
     private val rebuiltWith = mutableListOf<List<ProviderEntry>>()
     private var emitted = 0
+    private val outcomes = mutableListOf<ManualOutcome>()
 
     private var onCatalog: suspend () -> List<ProviderEntry> = { catalog }
     private var onLive: suspend () -> Unit = {}
@@ -52,6 +53,9 @@ class RefreshViewModelTest {
         )
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             vm.refreshed.collect { emitted++ }
+        }
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.manualOutcome.collect { outcomes += it }
         }
         return vm
     }
@@ -163,6 +167,65 @@ class RefreshViewModelTest {
 
         assertEquals(RefreshState.Idle, vm.state.value)
         assertEquals(0, emitted)
+    }
+
+    @Test
+    fun manualRefresh_success_reportsStartedThenDone() = runTest(dispatcher) {
+        val vm = viewModel()
+
+        vm.refresh(manual = true)
+        advanceUntilIdle()
+
+        assertEquals(listOf(ManualOutcome.Started, ManualOutcome.Done), outcomes)
+        assertEquals(RefreshState.Done(42L), vm.state.value)
+    }
+
+    @Test
+    fun automaticRefresh_success_reportsNoOutcome_butStillUpdates() = runTest(dispatcher) {
+        val vm = viewModel()
+
+        vm.refresh()
+        advanceUntilIdle()
+
+        assertEquals(emptyList<ManualOutcome>(), outcomes)
+        assertEquals(RefreshState.Done(42L), vm.state.value)
+        assertEquals(1, emitted)
+        assertEquals(1, vm.generation)
+    }
+
+    @Test
+    fun manualRefresh_catalogFailure_reportsFailed() = runTest(dispatcher) {
+        onCatalog = { throw IOException() }
+        val vm = viewModel()
+
+        vm.refresh(manual = true)
+        advanceUntilIdle()
+
+        assertEquals(listOf(ManualOutcome.Started, ManualOutcome.Failed), outcomes)
+        assertEquals(RefreshState.Failed, vm.state.value)
+    }
+
+    @Test
+    fun manualRefresh_emptyCatalog_reportsFailed() = runTest(dispatcher) {
+        onCatalog = { emptyList() }
+        val vm = viewModel()
+
+        vm.refresh(manual = true)
+        advanceUntilIdle()
+
+        assertEquals(listOf(ManualOutcome.Started, ManualOutcome.Failed), outcomes)
+    }
+
+    @Test
+    fun automaticRefresh_failure_reportsNoOutcome() = runTest(dispatcher) {
+        onCatalog = { throw IOException() }
+        val vm = viewModel()
+
+        vm.refresh()
+        advanceUntilIdle()
+
+        assertEquals(emptyList<ManualOutcome>(), outcomes)
+        assertEquals(RefreshState.Failed, vm.state.value)
     }
 
     @Test
