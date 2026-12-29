@@ -9,6 +9,20 @@ data class PlayableTitle(val summary: TitleSummary, val sources: List<ProviderEn
 private val QUALITY_ORDER = listOf("4K", "1080p", "720p", "SD")
 
 /**
+ * The copy Play starts: the best one at or below [cap], else the lowest tagged one. An untagged copy
+ * (often a CAM) is never chosen because of a cap. [sources] is non-empty and best first; a null or
+ * unknown [cap] means no limit.
+ */
+fun preferredSource(sources: List<ProviderEntry>, cap: String?): ProviderEntry {
+    val capIndex = QUALITY_ORDER.indexOf(cap)
+    if (capIndex < 0) return sources.first()
+    // An untagged copy's index is -1, so it is never at or below the cap.
+    return sources.firstOrNull { QUALITY_ORDER.indexOf(it.quality) >= capIndex }
+        ?: sources.lastOrNull { it.quality != null }
+        ?: sources.first()
+}
+
+/**
  * Finds the provider's copies of a TMDB title. A tmdbId match wins outright. Only entries the
  * provider gave no tmdbId are matched by name, and with the prefix kept if the cleaned name finds nothing,
  * since cleaning can take a leading title word ("It - ...") for a language prefix.

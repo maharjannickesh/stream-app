@@ -65,6 +65,7 @@ import com.nickesh.streamapp.data.TmdbClient
 import com.nickesh.streamapp.data.XtreamClient
 import com.nickesh.streamapp.data.clearForAccountChange
 import com.nickesh.streamapp.data.movieResume
+import com.nickesh.streamapp.data.preferredSource
 import com.nickesh.streamapp.home.HomeScreen
 import com.nickesh.streamapp.home.HomeViewModel
 import com.nickesh.streamapp.home.MenuItem
@@ -370,7 +371,8 @@ class MainActivity : ComponentActivity() {
         // The slideshow's Play. A series has no one thing to play, so it opens its page.
         val playSlide = { title: PlayableTitle ->
             when (title.summary.kind) {
-                Kind.MOVIE -> title.sources.firstOrNull()
+                Kind.MOVIE -> title.sources.takeIf { it.isNotEmpty() }
+                    ?.let { preferredSource(it, Config.current().maxQuality) }
                     ?.let {
                         val resume = movieResume(title.summary, it)
                         val sources = movieSources(title, xtream::movieUrl)

@@ -72,6 +72,13 @@ internal fun mask(value: String, showEnds: Boolean): String = when {
 internal fun nextLanguage(code: String): String =
     Languages[(Languages.indexOf(code) + 1) % Languages.size]
 
+private val QualityCaps = listOf(null, "1080p", "720p", "SD")
+
+internal fun nextQuality(cap: String?): String? =
+    QualityCaps[(QualityCaps.indexOf(cap) + 1) % QualityCaps.size]
+
+internal fun qualityLabel(cap: String?): String = cap.takeIf { it in QualityCaps } ?: "Highest"
+
 internal fun languageName(code: String): String =
     Locale.forLanguageTag(code).getDisplayLanguage(Locale.ENGLISH).ifEmpty { code }
 

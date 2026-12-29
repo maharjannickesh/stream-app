@@ -64,4 +64,20 @@ class AppConfigTest {
         assertEquals(config, Json.decodeFromString(AppConfig.serializer(), json))
         assertTrue(config.toString().contains("liveRegions=[US, NEPAL]"))
     }
+
+    @Test
+    fun maxQuality_defaultsToNull_forConfigsStoredBeforeIt() {
+        val stored = """{"xtreamHost":"h"}"""
+
+        assertEquals(null, Json.decodeFromString(AppConfig.serializer(), stored).maxQuality)
+    }
+
+    @Test
+    fun maxQuality_roundTrips_andShowsInToString() {
+        val config = full.copy(maxQuality = "720p")
+        val json = Json.encodeToString(AppConfig.serializer(), config)
+
+        assertEquals(config, Json.decodeFromString(AppConfig.serializer(), json))
+        assertTrue(config.toString().contains("maxQuality=720p"))
+    }
 }
