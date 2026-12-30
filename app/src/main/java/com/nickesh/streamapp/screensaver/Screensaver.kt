@@ -28,14 +28,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.imageLoader
 import coil.request.ImageRequest
 import com.nickesh.streamapp.data.PlayableTitle
 import com.nickesh.streamapp.data.TitleSummary
+import com.nickesh.streamapp.home.SlideTitle
 import com.nickesh.streamapp.home.factsLine
 import com.nickesh.streamapp.ui.Artwork
 import com.nickesh.streamapp.ui.theme.Tokens
@@ -56,6 +55,7 @@ private val TitleSummary.artworkUrl: String? get() = backdropUrl ?: posterUrl
 fun Screensaver(
     titles: List<PlayableTitle>,
     index: Int,
+    logoOf: (PlayableTitle) -> String?,
     reduceMotion: Boolean,
     onAdvance: () -> Unit,
     onDismiss: () -> Unit,
@@ -92,12 +92,12 @@ fun Screensaver(
         updateTransition(current, label = "screensaver").Crossfade(
             animationSpec = if (reduceMotion) snap() else tween(CROSSFADE_MS),
             contentKey = { it.summary.kind to it.summary.tmdbId },
-        ) { shown -> Slide(shown.summary, reduceMotion) }
+        ) { shown -> Slide(shown.summary, logoOf(shown), reduceMotion) }
     }
 }
 
 @Composable
-private fun Slide(summary: TitleSummary, reduceMotion: Boolean) {
+private fun Slide(summary: TitleSummary, logoUrl: String?, reduceMotion: Boolean) {
     val zoom = remember { Animatable(1f) }
     if (!reduceMotion) {
         LaunchedEffect(Unit) {
@@ -129,15 +129,7 @@ private fun Slide(summary: TitleSummary, reduceMotion: Boolean) {
                 .width(900.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text(
-                summary.title,
-                color = Tokens.Text,
-                fontSize = 64.sp,
-                lineHeight = 72.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            SlideTitle(summary.title, logoUrl)
             Text(factsLine(summary), color = Tokens.TextSecondary, fontSize = 24.sp)
         }
     }

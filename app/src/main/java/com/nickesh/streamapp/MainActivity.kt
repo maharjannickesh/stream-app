@@ -77,6 +77,7 @@ import com.nickesh.streamapp.home.HomeScreen
 import com.nickesh.streamapp.home.HomeViewModel
 import com.nickesh.streamapp.home.MenuItem
 import com.nickesh.streamapp.home.NavHeight
+import com.nickesh.streamapp.home.key
 import com.nickesh.streamapp.live.ContinentsPage
 import com.nickesh.streamapp.live.CountriesPage
 import com.nickesh.streamapp.live.LiveCountryScreen
@@ -356,9 +357,14 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(Unit) { screensaver.dismiss() }
             return
         }
+        val details by home.details.collectAsStateWithLifecycle()
+        LaunchedEffect(screensaver.active) {
+            if (screensaver.active) home.prefetchDetails(screensaver.titles)
+        }
         Screensaver(
             titles = screensaver.titles,
             index = screensaver.index,
+            logoOf = { details[it.key]?.logoUrl },
             reduceMotion = reduceMotion(),
             onAdvance = screensaver::advance,
             onDismiss = screensaver::dismiss,
