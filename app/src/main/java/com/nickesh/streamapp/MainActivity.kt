@@ -451,6 +451,8 @@ class MainActivity : ComponentActivity() {
         val playChannel = { ch: Channel ->
             play(xtream.liveUrl(ch.streamId), ch.name, null, true, emptyList())
         }
+        // The same URL, for a focused card to play in place.
+        val channelPreviewUrl = { ch: Channel -> xtream.liveUrl(ch.streamId) }
         // Films and episodes, which can be sought.
         val playVod = { url: String, label: String, resume: ResumeItem?,
                         sources: List<PlayerSource> ->
@@ -543,6 +545,7 @@ class MainActivity : ComponentActivity() {
                             onOpenCountries = navigator::openCountries,
                             onOpenCountry = navigator::openCountry,
                             onOpenSection = navigator::openSection,
+                            previewUrl = channelPreviewUrl,
                         )
                     }
                     Screen.LiveCountries -> ContinentsPage(
@@ -570,6 +573,7 @@ class MainActivity : ComponentActivity() {
                             load = { repo.countryChannels(region) },
                             onPlay = recordingPlayer(playChannel),
                             onBack = back,
+                            previewUrl = channelPreviewUrl,
                         )
                     }
                     is Screen.LiveSection -> key(stateKey(top)) {
@@ -581,6 +585,7 @@ class MainActivity : ComponentActivity() {
                             ),
                             onPlay = recordingPlayer(playChannel),
                             onBack = back,
+                            previewUrl = channelPreviewUrl,
                         )
                     }
                     // Keyed: a resume link can replace one player with another, and the view

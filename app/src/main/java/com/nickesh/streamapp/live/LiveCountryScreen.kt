@@ -41,6 +41,7 @@ fun LiveCountryScreen(
     load: suspend () -> List<Pair<String, List<Channel>>>,
     onPlay: (Channel) -> Unit,
     onBack: () -> Unit,
+    previewUrl: ((Channel) -> String)? = null,
 ) {
     val vm: LiveLoadViewModel<List<Pair<String, List<Channel>>>> =
         viewModel(key = freshKey("live-load-country-$region", invalidations)) { LiveLoadViewModel(load) }
@@ -59,8 +60,13 @@ fun LiveCountryScreen(
             groups == null ->
                 if (state == Loaded.Failed) PageFailure(name, focus, vm::retry) else PageLoading()
             groups.isEmpty() -> PageMessage("No channels in $name yet.")
-            groups.size == 1 -> ChannelGrid(groups.single().second, focus, onPlay)
-            else -> CategoryRails(groups, focus, onPlay)
+            groups.size == 1 -> ChannelGrid(
+                groups.single().second,
+                focus,
+                onPlay,
+                previewUrl = previewUrl,
+            )
+            else -> CategoryRails(groups, focus, onPlay, previewUrl)
         }
     }
 }
@@ -72,6 +78,7 @@ private fun CategoryRails(
     groups: List<Pair<String, List<Channel>>>,
     focus: PageFocus,
     onPlay: (Channel) -> Unit,
+    previewUrl: ((Channel) -> String)?,
 ) {
     var row by rememberSaveable { mutableIntStateOf(0) }
     val listState = rememberLazyListState()
@@ -122,6 +129,7 @@ private fun CategoryRails(
                     onDown = { if (i < groups.lastIndex) goTo(i + 1) },
                     // There is no "See all" here, so the rail holds the whole category.
                     limit = channels.size,
+                    previewUrl = previewUrl,
                 )
             }
         }

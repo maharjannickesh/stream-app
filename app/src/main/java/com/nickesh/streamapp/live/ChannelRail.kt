@@ -65,6 +65,7 @@ fun ChannelRail(
     onDown: () -> Unit = {},
     limit: Int = RAIL_LIMIT,
     nowPlayingFor: (Channel) -> NowPlaying? = { null },
+    previewUrl: ((Channel) -> String)? = null,
 ) {
     val shown = channels.take(limit)
     Rail(title, shown, { it.streamId }, onSeeAll, modifier, entryFocus, onFocused, onUp, onDown) {
@@ -75,6 +76,7 @@ fun ChannelRail(
             onFocus = { onFocusChannel(channel) },
             onClick = { onClickChannel(channel) },
             modifier = cardModifier,
+            previewUrl = previewUrl,
         )
     }
 }
