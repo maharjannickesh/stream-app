@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.nickesh.streamapp.LocalPreviewsPaused
 import com.nickesh.streamapp.data.Channel
 import com.nickesh.streamapp.data.LiveNaming
 import com.nickesh.streamapp.data.NowPlaying
@@ -95,6 +96,9 @@ fun ChannelCard(
     val shape = RoundedCornerShape(Tokens.CardRadius)
     var focused by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf(false) }
+    // Filled in by the preview while there is one.
+    val stopPreview = remember { arrayOf<() -> Unit>({}) }
+    val previewsPaused = LocalPreviewsPaused.current
     LaunchedEffect(focused) {
         preview = false
         if (shouldPreview(focused, previewUrl != null)) {
@@ -109,7 +113,11 @@ fun ChannelCard(
                 focused = it.isFocused
                 if (it.isFocused) onFocus()
             }
-            .tvFocusable(shape, shadow = false, onClick = onClick)
+            .tvFocusable(shape, shadow = false) {
+                // Before the full player prepares: the provider may allow only one connection.
+                stopPreview[0]()
+                onClick()
+            }
             .glass(shape)
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -142,8 +150,8 @@ fun ChannelCard(
             ChannelLogo(channel, 44.sp, Modifier.fillMaxSize())
             // Checked against focus too, so the player goes in the same pass that focus does.
             // The URL is only asked for here, by the one card that is playing.
-            if (preview && focused && previewUrl != null) {
-                ChannelPreview(previewUrl(channel), Modifier.fillMaxSize())
+            if (preview && focused && !previewsPaused && previewUrl != null) {
+                ChannelPreview(previewUrl(channel), stopPreview, Modifier.fillMaxSize())
             }
         }
         Text(

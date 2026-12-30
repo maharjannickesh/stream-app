@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -140,6 +141,9 @@ private const val DESIGN_WIDTH = 1920f
 // Twelve rows of a live grid.
 private const val LIVE_PAGE_SIZE = 60
 private const val IDLE_CHECK_MS = 15_000L
+
+/** True while the screensaver covers the screens, which stay composed and would go on playing. */
+val LocalPreviewsPaused = compositionLocalOf { false }
 
 /** Holds the screen stack across activity recreation. */
 class NavViewModel : ViewModel() {
@@ -342,7 +346,7 @@ class MainActivity : ComponentActivity() {
             needsRebuild(config, current) -> LaunchedEffect(current) { rebuild(current) }
             !current.isConfigured -> SetupScreen(http)
             else -> Box(Modifier.fillMaxSize()) {
-                Screens()
+                CompositionLocalProvider(LocalPreviewsPaused provides screensaver.active) { Screens() }
                 ScreensaverOverlay()
             }
         }

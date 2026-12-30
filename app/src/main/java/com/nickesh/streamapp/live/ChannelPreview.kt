@@ -11,6 +11,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -34,11 +35,16 @@ internal fun shouldPreview(focused: Boolean, enabled: Boolean): Boolean = focuse
 /**
  * A live stream, muted and without controls, for as long as this is composed. Nothing shows until
  * the first frame, so what is behind stays up meanwhile, or for good if the stream fails. [url]
- * carries the provider password.
+ * carries the provider password. While this is composed, [stopHandle] holds the way to stop the
+ * stream at once.
  */
 @OptIn(UnstableApi::class)
 @Composable
-internal fun ChannelPreview(url: String, modifier: Modifier = Modifier) {
+internal fun ChannelPreview(
+    url: String,
+    stopHandle: Array<() -> Unit>,
+    modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
     val player = remember(url) {
         // Media3 logs load errors with their messages, which can quote the url.
@@ -56,19 +62,31 @@ internal fun ChannelPreview(url: String, modifier: Modifier = Modifier) {
                 })
                 setMediaItem(MediaItem.fromUri(url))
                 volume = 0f
+                // Volume alone may not silence audio passed through over HDMI.
+                trackSelectionParameters = trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                    .build()
                 repeatMode = Player.REPEAT_MODE_OFF
                 playWhenReady = true
                 prepare()
             }
     }
     DisposableEffect(player) {
-        onDispose { player.release() }
+        stopHandle[0] = player::stop
+        onDispose {
+            stopHandle[0] = {}
+            player.release()
+        }
     }
     // Stopped, not paused: a paused player goes on holding the provider's connection.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.stop() }
     // The card may still be focused on return, and nothing else would start it again.
     LifecycleEventEffect(Lifecycle.Event.ON_START) {
-        if (player.playbackState == Player.STATE_IDLE) player.prepare()
+        if (player.playbackState == Player.STATE_IDLE) {
+            // A live stream is picked up where it is now, not where it was left.
+            player.seekToDefaultPosition()
+            player.prepare()
+        }
     }
     AndroidView(
         factory = {
