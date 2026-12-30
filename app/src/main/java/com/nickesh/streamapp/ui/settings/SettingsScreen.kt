@@ -118,13 +118,6 @@ private fun LibrarySection(state: RefreshState, onUpdate: () -> Unit, modifier: 
     }
 }
 
-/** The continents that start open: those with a region that is on. */
-internal fun initiallyExpandedContinents(
-    groups: List<Pair<Continent, List<Region>>>,
-    chosen: Set<String>,
-): Set<Continent> =
-    groups.filter { (_, regions) -> regions.any { it.code in chosen } }.map { it.first }.toSet()
-
 /**
  * The provider's regions under their continents, each turned on or off with OK. A change is saved
  * at once.
@@ -152,10 +145,8 @@ private fun LiveRegions(
             }
             is Loaded.Ready -> {
                 val groups = remember(current.value) { groupByContinent(current.value) }
-                // Seeded once, so turning a region on or off leaves the groups as they are.
-                var expanded by remember {
-                    mutableStateOf(initiallyExpandedContinents(groups, chosen.toSet()))
-                }
+                // All start collapsed; turning a region on or off leaves the groups as they are.
+                var expanded by remember { mutableStateOf(emptySet<Continent>()) }
                 groups.forEach { (continent, regions) ->
                     val open = continent in expanded
                     key(continent) {
