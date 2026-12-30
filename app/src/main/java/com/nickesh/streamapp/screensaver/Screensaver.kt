@@ -36,11 +36,12 @@ import coil.imageLoader
 import coil.request.ImageRequest
 import com.nickesh.streamapp.data.PlayableTitle
 import com.nickesh.streamapp.data.TitleSummary
+import com.nickesh.streamapp.home.factsLine
 import com.nickesh.streamapp.ui.Artwork
 import com.nickesh.streamapp.ui.theme.Tokens
 import kotlinx.coroutines.delay
 
-private const val SLIDE_MS = 8_000L
+private const val SLIDE_MS = 5_000L
 private const val CROSSFADE_MS = 800
 private const val ZOOM_TO = 1.06f
 
@@ -131,13 +132,13 @@ private fun Slide(summary: TitleSummary, reduceMotion: Boolean) {
             Text(
                 summary.title,
                 color = Tokens.Text,
-                fontSize = 44.sp,
-                lineHeight = 52.sp,
+                fontSize = 64.sp,
+                lineHeight = 72.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            summary.year?.let { Text(it, color = Tokens.TextSecondary, fontSize = 26.sp) }
+            Text(factsLine(summary), color = Tokens.TextSecondary, fontSize = 24.sp)
         }
     }
 }
