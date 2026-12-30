@@ -198,6 +198,20 @@ class HomeViewModelTest {
     }
 
     @Test
+    fun refreshOfOnlyTheScreensaverTitles_isKept_andLeavesTheDwellRunning() = runTest(dispatcher) {
+        val vm = viewModel(cacheHolding(old))
+        advanceUntilIdle()
+        vm.send(HomeEvent.Focus(Zone.ROW, thumb = 1, nowMs = clock))
+        clock = 2000
+        val fresh = old.copy(screensaverTitles = listOf(title(30)))
+        loaded.complete(HomeLoad.Ready(fresh))
+        advanceUntilIdle()
+        assertEquals(HomeLoad.Ready(fresh), vm.load.value)
+        assertEquals(fresh, cache().read())
+        assertEquals(1000L, vm.state.value.thumbFocusedAtMs)
+    }
+
+    @Test
     fun refreshFailed_keepsCachedContent() = runTest(dispatcher) {
         val vm = viewModel(cacheHolding(old))
         advanceUntilIdle()

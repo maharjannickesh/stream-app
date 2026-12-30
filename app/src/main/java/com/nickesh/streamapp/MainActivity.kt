@@ -4,8 +4,10 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
+import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -30,6 +32,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Density
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.nickesh.streamapp.ui.theme.Outfit
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -46,6 +52,7 @@ import com.nickesh.streamapp.data.Channel
 import com.nickesh.streamapp.data.Continent
 import com.nickesh.streamapp.data.continentOf
 import com.nickesh.streamapp.data.HomeCache
+import com.nickesh.streamapp.data.HomeLoad
 import com.nickesh.streamapp.data.HomeRepository
 import com.nickesh.streamapp.data.DEFAULT_LIVE_REGIONS
 import com.nickesh.streamapp.data.FavoritesStore
@@ -98,6 +105,9 @@ import com.nickesh.streamapp.refresh.RefreshState
 import com.nickesh.streamapp.refresh.RefreshViewModel
 import com.nickesh.streamapp.refresh.gateNotices
 import com.nickesh.streamapp.refresh.shouldRefreshOnResume
+import com.nickesh.streamapp.screensaver.KeyOutcome
+import com.nickesh.streamapp.screensaver.Screensaver
+import com.nickesh.streamapp.screensaver.ScreensaverController
 import com.nickesh.streamapp.services.CategoryScreen
 import com.nickesh.streamapp.services.CategoryViewModel
 import com.nickesh.streamapp.services.GenreGridScreen
@@ -120,6 +130,7 @@ import com.nickesh.streamapp.watchnext.WatchNextPublisher
 import com.nickesh.streamapp.watchnext.resumeItemFor
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -127,6 +138,7 @@ import okhttp3.OkHttpClient
 private const val DESIGN_WIDTH = 1920f
 // Twelve rows of a live grid.
 private const val LIVE_PAGE_SIZE = 60
+private const val IDLE_CHECK_MS = 15_000L
 
 /** Holds the screen stack across activity recreation. */
 class NavViewModel : ViewModel() {
@@ -142,6 +154,7 @@ class MainActivity : ComponentActivity() {
         XtreamClient(http, config.xtreamHost, config.xtreamUser, config.xtreamPass)
     }
     private val nav: NavViewModel by viewModels()
+    private val screensaver = ScreensaverController(SystemClock::elapsedRealtime)
     private val resumeStore by lazy { ResumeStore(applicationContext.cacheDir) }
     // One of each: a store locks only against itself.
     private val favoritesStore by lazy { FavoritesStore(applicationContext.cacheDir) }
@@ -229,6 +242,54 @@ class MainActivity : ComponentActivity() {
         // Not on a restore or a return from Recents, which hand over a link already followed.
         val fromRecents = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         if (savedInstanceState == null && !fromRecents) openResumeLink(intent)
+        watchForIdle()
+    }
+
+    /** Only while in front: time spent in another app is not time spent idle in this one. */
+    private fun watchForIdle() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                screensaver.interacted()
+                try {
+                    while (true) {
+                        delay(IDLE_CHECK_MS)
+                        startScreensaverIfIdle()
+                    }
+                } finally {
+                    screensaver.dismiss()
+                }
+            }
+        }
+    }
+
+    private fun startScreensaverIfIdle() {
+        // Nothing trending to ask for until there is an account.
+        val current = Config.current()
+        if (!current.isConfigured || needsRebuild(config, current)) return
+        // Keys typed on the on-screen keyboard, or into a system panel, never reach this activity.
+        val keyboardUp = ViewCompat.getRootWindowInsets(window.decorView)
+            ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        if (keyboardUp || !hasWindowFocus()) return screensaver.interacted()
+        screensaver.maybeStart(isPlaying = nav.navigator.stack.value.last() is Screen.Player) {
+            val content = (home.load.value as? HomeLoad.Ready)?.content
+            content?.screensaverTitles?.ifEmpty { content.slides }.orEmpty()
+        }
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        screensaver.interacted()
+    }
+
+    /** Ahead of the window, so a key that wakes the screen reaches nothing underneath. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val outcome = screensaver.onKey(
+            event.keyCode,
+            isDown = event.action == KeyEvent.ACTION_DOWN,
+            repeat = event.repeatCount,
+        )
+        if (outcome is KeyOutcome.Open) nav.navigator.push(Screen.Title(outcome.title))
+        return if (outcome == KeyOutcome.Pass) super.dispatchKeyEvent(event) else true
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -279,8 +340,29 @@ class MainActivity : ComponentActivity() {
         when {
             needsRebuild(config, current) -> LaunchedEffect(current) { rebuild(current) }
             !current.isConfigured -> SetupScreen(http)
-            else -> Screens()
+            else -> Box(Modifier.fillMaxSize()) {
+                Screens()
+                ScreensaverOverlay()
+            }
         }
+    }
+
+    /** Above everything. A player arriving by a link ends it. */
+    @Composable
+    private fun ScreensaverOverlay() {
+        if (!screensaver.active) return
+        val stack by nav.navigator.stack.collectAsStateWithLifecycle()
+        if (stack.last() is Screen.Player) {
+            LaunchedEffect(Unit) { screensaver.dismiss() }
+            return
+        }
+        Screensaver(
+            titles = screensaver.titles,
+            index = screensaver.index,
+            reduceMotion = reduceMotion(),
+            onAdvance = screensaver::advance,
+            onDismiss = screensaver::dismiss,
+        )
     }
 
     private fun rebuild(new: AppConfig) {

@@ -170,6 +170,10 @@ class HomeViewModel(
         val old = (_load.value as? HomeLoad.Ready)?.content ?: return
         // Nothing moved, so the running dwell and slide timers are left alone.
         if (content == old) return
+        if (content.slides == old.slides && content.popular == old.popular) {
+            _load.value = HomeLoad.Ready(content)
+            return
+        }
         val slide = rebindIndex(_state.value.slide, old.slides, content.slides)
         val thumb = rebindIndex(_state.value.thumb, old.popular, content.popular)
         _load.value = HomeLoad.Ready(content)

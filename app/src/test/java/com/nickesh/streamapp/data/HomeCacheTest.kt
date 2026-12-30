@@ -49,6 +49,22 @@ class HomeCacheTest {
     }
 
     @Test
+    fun screensaverTitles_roundTrip() {
+        val more = content.copy(screensaverTitles = listOf(title(5, entry(5))))
+        cache.write(more)
+
+        assertEquals(more, cache.read())
+    }
+
+    @Test
+    fun read_cacheFromBeforeScreensaverTitles_stillLoads() {
+        File(cacheDir, "home_content.json")
+            .writeText("""{"builtAt":$time,"content":{"slides":[],"popular":[]}}""")
+
+        assertEquals(HomeContent(emptyList(), emptyList()), cache.read())
+    }
+
+    @Test
     fun read_absent_returnsNull() {
         assertNull(cache.read())
     }
