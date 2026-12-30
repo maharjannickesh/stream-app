@@ -271,7 +271,8 @@ class MainActivity : ComponentActivity() {
             ?.isVisible(WindowInsetsCompat.Type.ime()) == true
         if (keyboardUp || !hasWindowFocus()) return screensaver.interacted()
         screensaver.maybeStart(isPlaying = nav.navigator.stack.value.last() is Screen.Player) {
-            (home.load.value as? HomeLoad.Ready)?.content?.slides.orEmpty()
+            val content = (home.load.value as? HomeLoad.Ready)?.content
+            content?.screensaverTitles?.ifEmpty { content.slides }.orEmpty()
         }
     }
 

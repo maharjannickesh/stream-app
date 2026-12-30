@@ -8,6 +8,8 @@ import kotlinx.serialization.Serializable
 
 const val POPULAR_LIMIT = 10
 private const val MAX_SLIDES = 6
+// Bounds the images the screensaver holds on a low-memory TV.
+private const val MAX_SCREENSAVER_TITLES = 24
 private const val TMDB_FAILED = "Can't reach the movie database. Check the connection and try again."
 private const val PROVIDER_FAILED =
     "Can't reach your TV provider. Check the connection and try again."
@@ -15,7 +17,12 @@ private const val PROVIDER_REJECTED =
     "Your TV provider sign-in was rejected. Check your provider username and password."
 
 @Serializable
-data class HomeContent(val slides: List<PlayableTitle>, val popular: List<PlayableTitle>)
+data class HomeContent(
+    val slides: List<PlayableTitle>,
+    val popular: List<PlayableTitle>,
+    /** More of trending than [slides] holds. Empty in a cache written before this was kept. */
+    val screensaverTitles: List<PlayableTitle> = emptyList(),
+)
 
 sealed interface HomeLoad {
     object Loading : HomeLoad
@@ -43,10 +50,12 @@ class HomeRepository(private val tmdb: TmdbClient, private val index: CatalogInd
             }
         } ?: return HomeLoad.Failed(if (rejected) PROVIDER_REJECTED else PROVIDER_FAILED)
         return withContext(Dispatchers.Default) {
+            val playableTrending = matcher.playable(trending)
             HomeLoad.Ready(
                 HomeContent(
-                    slides = matcher.playable(trending).take(MAX_SLIDES),
+                    slides = playableTrending.take(MAX_SLIDES),
                     popular = matcher.playable(popular).take(POPULAR_LIMIT),
+                    screensaverTitles = playableTrending.take(MAX_SCREENSAVER_TITLES),
                 ),
             )
         }

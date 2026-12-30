@@ -78,7 +78,16 @@ fun Screensaver(
         onAdvance()
     }
 
-    Box(Modifier.fillMaxSize().clipToBounds().background(Tokens.Background)) {
+    val alpha = remember { Animatable(if (reduceMotion) 1f else 0f) }
+    LaunchedEffect(Unit) { alpha.animateTo(1f, tween(CROSSFADE_MS)) }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer { this.alpha = alpha.value }
+            .clipToBounds()
+            .background(Tokens.Background),
+    ) {
         updateTransition(current, label = "screensaver").Crossfade(
             animationSpec = if (reduceMotion) snap() else tween(CROSSFADE_MS),
             contentKey = { it.summary.kind to it.summary.tmdbId },

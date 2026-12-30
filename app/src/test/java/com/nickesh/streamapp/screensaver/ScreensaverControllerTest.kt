@@ -100,6 +100,36 @@ class ScreensaverControllerTest {
     }
 
     @Test
+    fun aStrayReleaseIsConsumedAndLeavesItShowing() {
+        idleThenStart()
+        assertEquals(KeyOutcome.Consume, up(KeyEvent.KEYCODE_DPAD_LEFT))
+        assertTrue(saver.active)
+    }
+
+    @Test
+    fun enterAndButtonAOpenTheTitleToo() {
+        for (key in listOf(
+            KeyEvent.KEYCODE_ENTER,
+            KeyEvent.KEYCODE_NUMPAD_ENTER,
+            KeyEvent.KEYCODE_BUTTON_A,
+        )) {
+            idleThenStart()
+            assertEquals(KeyOutcome.Open(titles[0]), down(key))
+            assertFalse(saver.active)
+            up(key)
+        }
+    }
+
+    @Test
+    fun aLateReleaseAfterItStartsAgainIsConsumed() {
+        idleThenStart()
+        down(KeyEvent.KEYCODE_DPAD_UP)
+        idleThenStart()
+        assertEquals(KeyOutcome.Consume, up(KeyEvent.KEYCODE_DPAD_UP))
+        assertTrue(saver.active)
+    }
+
+    @Test
     fun volumeDismissesButStillReachesTheSystem() {
         idleThenStart()
         assertEquals(KeyOutcome.Pass, down(KeyEvent.KEYCODE_VOLUME_UP))

@@ -129,6 +129,15 @@ class HomeRepositoryTest {
         assertTrue(content.slides.size <= 6)
     }
 
+    @Test
+    fun load_keepsMoreOfTrendingForTheScreensaver_cappedAt24() = runTest {
+        val ids = (1..30).toList()
+        val content = ready(tmdb(trending = ids), provider(*ids.filter { it != 2 }.toIntArray()))
+
+        assertEquals(listOf(1, 3, 4, 5, 6, 7), content.slides.ids())
+        assertEquals((1..25).filter { it != 2 }, content.screensaverTitles.ids())
+    }
+
     private fun failingTmdb(error: Exception) = TmdbClient(http { throw error }, "key")
 
     private fun failingProvider(error: Exception) = catalog(http { throw error })
