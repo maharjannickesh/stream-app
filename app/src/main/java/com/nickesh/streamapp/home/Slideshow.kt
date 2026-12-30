@@ -205,7 +205,7 @@ private fun Slide(title: PlayableTitle, logoUrl: String?) {
 }
 
 @Composable
-private fun SlideTitle(title: String, logoUrl: String?) {
+internal fun SlideTitle(title: String, logoUrl: String?) {
     val text = @Composable {
         Text(
             title,

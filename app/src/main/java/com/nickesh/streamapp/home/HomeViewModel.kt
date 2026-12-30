@@ -187,6 +187,9 @@ class HomeViewModel(
 
     private suspend fun save(content: HomeContent) = withContext(io) { cache.write(content) }
 
+    /** For titles shown off Home, so their logos are known too. */
+    fun prefetchDetails(titles: List<PlayableTitle>) = titles.forEach(::fetchDetails)
+
     /** Details only add to what is already on screen, so a failure is retried on the next visit. */
     private fun fetchDetails(title: PlayableTitle?) {
         val key = title?.key ?: return
