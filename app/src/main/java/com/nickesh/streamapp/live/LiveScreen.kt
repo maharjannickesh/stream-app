@@ -117,6 +117,7 @@ fun LiveScreen(
     onOpenCountries: () -> Unit,
     onOpenCountry: (String) -> Unit,
     onOpenSection: (String) -> Unit,
+    previewUrl: ((Channel) -> String)? = null,
 ) {
     val load by vm.state.collectAsStateWithLifecycle()
     val searchState by searchVm.state.collectAsStateWithLifecycle()
@@ -267,6 +268,7 @@ fun LiveScreen(
                         onOpenCountries = onOpenCountries,
                         onOpenCountry = onOpenCountry,
                         onOpenSection = onOpenSection,
+                        previewUrl = previewUrl,
                     )
                 }
             }
@@ -283,6 +285,7 @@ fun LiveScreen(
                     chipFocus = chipFocus,
                     onEnter = { enterResults[0] = it },
                     onInGrid = { inGrid = it },
+                    previewUrl = previewUrl,
                 )
             }
         }
@@ -383,6 +386,7 @@ private fun Content(
     onOpenCountries: () -> Unit,
     onOpenCountry: (String) -> Unit,
     onOpenSection: (String) -> Unit,
+    previewUrl: ((Channel) -> String)?,
 ) {
     val focused by vm.focused.collectAsStateWithLifecycle()
     val nowPlaying by vm.nowPlaying.collectAsStateWithLifecycle()
@@ -498,6 +502,7 @@ private fun Content(
             onDown = { down(row) },
             limit = channels.size,
             nowPlayingFor = { ch -> nowPlaying.takeIf { ch.streamId == focused?.streamId } },
+            previewUrl = previewUrl,
         )
     }
 
@@ -576,6 +581,7 @@ private fun Content(
                         onDown = { down(row) },
                         // Only the focused channel's guide is loaded.
                         nowPlayingFor = { ch -> nowPlaying.takeIf { ch.streamId == focused?.streamId } },
+                        previewUrl = previewUrl,
                     )
                 }
                 if (home.countries.isNotEmpty()) {

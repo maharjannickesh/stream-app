@@ -78,6 +78,7 @@ fun LiveSearchResults(
     chipFocus: FocusRequester,
     onEnter: (() -> Unit) -> Unit,
     onInGrid: (Boolean) -> Unit,
+    previewUrl: ((Channel) -> String)? = null,
 ) {
     val retryFocus = remember { FocusRequester() }
     // Set by the grid, which alone can scroll to a card.
@@ -150,6 +151,7 @@ fun LiveSearchResults(
                     onEnter(it)
                 },
                 onInGrid = { onInGrid(true) },
+                previewUrl = previewUrl,
             )
             state.loading -> PageLoading()
             state.query.isBlank() -> PageMessage("Search channels")
@@ -167,6 +169,7 @@ private fun Results(
     chipFocus: FocusRequester,
     onEnter: (() -> Unit) -> Unit,
     onInGrid: () -> Unit,
+    previewUrl: ((Channel) -> String)?,
 ) {
     // Already in order, and capped, by the view model.
     val groups = remember(channels) { channels.groupBy { it.region }.toList() }
@@ -302,6 +305,7 @@ private fun Results(
                                         else -> false
                                     }
                                 },
+                            previewUrl = previewUrl,
                         )
                     }
                 }

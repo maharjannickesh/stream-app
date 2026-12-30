@@ -196,6 +196,7 @@ internal fun ChannelGrid(
     failed: Boolean = false,
     onNearEnd: () -> Unit = {},
     onRetry: () -> Unit = {},
+    previewUrl: ((Channel) -> String)? = null,
 ) {
     LiveGrid(
         channels,
@@ -207,7 +208,13 @@ internal fun ChannelGrid(
         onNearEnd = onNearEnd,
         onRetry = onRetry,
     ) { channel, modifier ->
-        ChannelCard(channel, onFocus = {}, onClick = { onPlay(channel) }, modifier = modifier)
+        ChannelCard(
+            channel,
+            onFocus = {},
+            onClick = { onPlay(channel) },
+            modifier = modifier,
+            previewUrl = previewUrl,
+        )
     }
 }
 

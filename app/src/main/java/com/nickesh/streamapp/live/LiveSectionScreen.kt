@@ -13,6 +13,7 @@ fun LiveSectionScreen(
     vm: LiveGridViewModel,
     onPlay: (Channel) -> Unit,
     onBack: () -> Unit,
+    previewUrl: ((Channel) -> String)? = null,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val focus = remember { PageFocus() }
@@ -33,6 +34,7 @@ fun LiveSectionScreen(
                 failed = state.failed,
                 onNearEnd = vm::loadMore,
                 onRetry = vm::retry,
+                previewUrl = previewUrl,
             )
             state.failed -> PageFailure(type, focus, vm::retry)
             state.atEnd -> PageMessage("No channels in $type yet.")
