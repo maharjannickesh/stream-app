@@ -198,7 +198,6 @@ fun PlayerScreen(
         player.pause()
         saveAndPublish()
     }
-    BackHandler(onBack = onExit)
     var positionMs by remember(url) { mutableStateOf(0L) }
     var durationMs by remember(url) { mutableStateOf(0L) }
     // Only the next-episode button reads these, so nothing else is recomposed every second.
@@ -286,6 +285,11 @@ fun PlayerScreen(
     }
 
     var controlsShown by remember { mutableStateOf(false) }
+    // Back puts the controls away first. Declared before the panels, so theirs take priority.
+    BackHandler {
+        val pv = playerView
+        if (controlsShown && pv != null) pv.hideController() else onExit()
+    }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
             factory = {
