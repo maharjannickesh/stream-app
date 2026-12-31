@@ -21,6 +21,17 @@ class HomeStateTest {
     private fun openPanel() = start().focus(Zone.ROW, thumb = 0, nowMs = 0).tick(3000)
 
     @Test
+    fun menuOpen_holdsTheDwell_whichStartsOverOnceClosed() {
+        val held = reduce(start().focus(Zone.ROW, thumb = 1, nowMs = 0), HomeEvent.MenuOpen(true))
+        assertNull(held.thumbFocusedAtMs)
+        assertFalse(held.tick(10_000).panelOpen)
+
+        val closed = reduce(held.tick(10_000), HomeEvent.MenuOpen(false)).tick(11_000)
+        assertFalse(closed.tick(13_999).panelOpen)
+        assertTrue(closed.tick(14_000).panelOpen)
+    }
+
+    @Test
     fun initial_focusOnSlideshow() {
         val s = start()
         assertEquals(Zone.SLIDESHOW, s.zone)

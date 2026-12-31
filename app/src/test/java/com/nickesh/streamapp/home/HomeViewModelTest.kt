@@ -107,6 +107,23 @@ class HomeViewModelTest {
     }
 
     @Test
+    fun removeFromContinue_dropsTheTitle_fromTheListAndTheStore() = runTest(dispatcher) {
+        val store = ResumeStore(folder.root)
+        fun movie(id: Int) = movieResume(title(id).summary, ProviderEntry(id, Kind.MOVIE, "M", id, null, null, null, null))
+            .copy(positionMs = 500, durationMs = 1_000, updatedAt = id.toLong())
+        store.upsert(movie(1))
+        store.upsert(movie(2))
+        val vm = viewModel(cache())
+        runCurrent()
+
+        vm.removeFromContinue(movie(2).key)
+        runCurrent()
+
+        assertEquals(listOf(movie(1)), vm.resumeItems.value)
+        assertEquals(listOf(movie(1)), store.inProgress())
+    }
+
+    @Test
     fun cachePresent_emitsReadyImmediately_noLoading() = runTest(dispatcher) {
         val vm = viewModel(cacheHolding(old))
         val seen = loadsOf(vm)

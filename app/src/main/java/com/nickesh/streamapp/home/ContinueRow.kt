@@ -42,11 +42,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nickesh.streamapp.data.Kind
 import com.nickesh.streamapp.data.ResumeItem
+import com.nickesh.streamapp.data.ResumeKind
+import com.nickesh.streamapp.data.TitleSummary
 import com.nickesh.streamapp.ui.Artwork
+import com.nickesh.streamapp.ui.CardMenuItem
+import com.nickesh.streamapp.ui.LocalCardMenu
+import com.nickesh.streamapp.ui.LocalWatchlist
+import com.nickesh.streamapp.ui.longPressOrigin
 import com.nickesh.streamapp.ui.onDpad
 import com.nickesh.streamapp.ui.theme.Tokens
 import com.nickesh.streamapp.ui.tvFocusable
+import com.nickesh.streamapp.ui.watchlistMenuItems
 
 // 16:9; the Tokens card size is the portrait poster.
 private val ContinueCardW = 300.dp
@@ -55,8 +63,24 @@ private val ContinueCardH = 169.dp
 // Space around the cards so the focus glow is not cut off flat by the row's bounds.
 private val GlowRoom = 16.dp
 
+/** What the watchlist keeps of a part-watched title; the rest is not saved with it. */
+private fun ResumeItem.summary() = TitleSummary(
+    tmdbId = tmdbId,
+    kind = when (kind) {
+        ResumeKind.MOVIE -> Kind.MOVIE
+        ResumeKind.EPISODE -> Kind.SERIES
+    },
+    title = title,
+    year = null,
+    overview = null,
+    rating = null,
+    genres = emptyList(),
+    posterUrl = posterUrl,
+    backdropUrl = backdropUrl,
+)
+
 /**
- * Part-watched titles; OK resumes. [rowFocus] is attached to the card last focused, which is always
+ * Part-watched titles; OK resumes, and holding it opens the card's menu. [rowFocus] is attached to the card last focused, which is always
  * in view. [active] says the row is where the focus belongs.
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -69,8 +93,11 @@ fun ContinueRow(
     onFocused: () -> Unit,
     onUp: () -> Unit,
     onDown: () -> Unit,
+    onRemove: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val watchlist = LocalWatchlist.current
+    val menu = LocalCardMenu.current
     val listState = rememberLazyListState()
     var focusedKey by rememberSaveable { mutableStateOf<String?>(null) }
     // Another card takes over if the focused one has gone.
@@ -140,6 +167,15 @@ fun ContinueRow(
                                         else -> false
                                     }
                                 },
+                            onLongClick = {
+                                // The row's, which moves to another card if this one is removed.
+                                longPressOrigin = rowFocus
+                                val remove = CardMenuItem("Remove from Continue Watching") {
+                                    onRemove(item.key)
+                                }
+                                val items = watchlistMenuItems(item.summary(), watchlist)
+                                menu.show(item.title, listOf(remove) + items)
+                            },
                             onClick = { onResume(item) },
                         )
                         Text(
@@ -168,12 +204,17 @@ fun ContinueRow(
 }
 
 @Composable
-private fun ContinueCard(item: ResumeItem, modifier: Modifier, onClick: () -> Unit) {
+private fun ContinueCard(
+    item: ResumeItem,
+    modifier: Modifier,
+    onLongClick: () -> Unit,
+    onClick: () -> Unit,
+) {
     val shape = RoundedCornerShape(Tokens.CardRadius)
     Box(
         modifier
             .size(ContinueCardW, ContinueCardH)
-            .tvFocusable(shape, onClick = onClick),
+            .tvFocusable(shape, onLongClick = onLongClick, onClick = onClick),
     ) {
         Artwork(
             item.backdropUrl ?: item.posterUrl,

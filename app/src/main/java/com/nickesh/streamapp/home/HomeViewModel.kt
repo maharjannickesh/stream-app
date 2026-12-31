@@ -120,6 +120,14 @@ class HomeViewModel(
         refreshInBackground()
     }
 
+    /** Forgets how far into the title under [key] playback got. */
+    fun removeFromContinue(key: String) {
+        viewModelScope.launch {
+            withContext(io) { resumeStore.remove(key) }
+            refreshResumeItems()
+        }
+    }
+
     private fun refreshResumeItems() {
         viewModelScope.launch {
             _resumeItems.value = withContext(io) { resumeStore.inProgress() }
