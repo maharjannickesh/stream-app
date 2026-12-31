@@ -377,7 +377,7 @@ private fun NextEpisodeButton(onClick: () -> Unit, onGone: () -> Unit, modifier:
     PillButton(
         "▶  Play next episode",
         // Clear of the controls' timeline, which sits along the bottom.
-        modifier.padding(bottom = 132.dp).focusRequester(focus),
+        modifier.padding(bottom = 190.dp).focusRequester(focus),
         primary = true,
         onClick = onClick,
     )
