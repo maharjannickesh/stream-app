@@ -4,6 +4,7 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -203,6 +204,52 @@ class CatalogIndexTest {
         index.matcher()
 
         assertNotNull(CatalogSnapshot.read(file, 100, 5))
+    }
+
+    @Test
+    fun `no snapshot is saved when the catalog changed during the build`() = runTest {
+        val file = snapshot()
+        var fetchedAt = 100L
+        val index = CatalogIndex(
+            entries = { fetchedAt = 101; listOf(entry(1)) },
+            snapshotFile = file,
+            stamp = { fetchedAt },
+            appVersion = 5,
+        )
+
+        index.matcher()
+
+        assertFalse(file.exists())
+    }
+
+    @Test
+    fun `a built matcher is handed out while its snapshot is still being saved`() = runTest {
+        val saving = CompletableDeferred<Unit>()
+        var built = false
+        // Holds the save open at the stamp it reads after the build.
+        val index = CatalogIndex(
+            entries = { built = true; listOf(entry(1)) },
+            snapshotFile = snapshot(),
+            stamp = { if (built) saving.await(); 100L },
+            appVersion = 5,
+        )
+        val first = async { index.matcher() }
+        runCurrent()
+        // The build runs on a real dispatcher and resumes on this one, so both need a turn.
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (!index.isReady() && System.nanoTime() < deadline) {
+            Thread.sleep(1)
+            runCurrent()
+        }
+        assertTrue("not kept before the save", index.isReady())
+
+        val second = async { index.matcher() }
+        runCurrent()
+
+        assertTrue("held up by the save", second.isCompleted)
+        assertFalse(first.isCompleted)
+        saving.complete(Unit)
+        assertSame(first.await(), second.await())
     }
 
     @Test

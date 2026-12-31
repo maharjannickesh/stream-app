@@ -30,8 +30,10 @@ class CatalogIndex(
     @Volatile
     private var cached: CatalogMatcher? = null
 
-    suspend fun matcher(): CatalogMatcher = lock.withLock {
-        cached ?: (loadSnapshot() ?: buildAndSave()).also { cached = it }
+    suspend fun matcher(): CatalogMatcher {
+        // Without the lock, so a kept matcher is not held up while a snapshot is being written.
+        cached?.let { return it }
+        return lock.withLock { cached ?: (loadSnapshot() ?: buildAndSave()).also { cached = it } }
     }
 
     /** A best-effort hint, read without the lock: only for UI feedback. */
@@ -59,9 +61,16 @@ class CatalogIndex(
     }
 
     private suspend fun buildAndSave(): CatalogMatcher {
+        val before = if (snapshotFile != null) stamp() else null
         val matcher = index(entries())
-        // Stamped after [entries], which may have just fetched the catalog.
-        if (snapshotFile != null) saveSnapshot(matcher, stamp())
+        // Kept before the slow save: readers need not wait for it, and a cancel cannot lose it.
+        cached = matcher
+        if (snapshotFile != null) {
+            // Stamped after [entries], which may have just fetched the catalog. A stamp that moved
+            // from one catalog to another means these entries may be the old one's.
+            val after = stamp()
+            if (before == null || before == after) saveSnapshot(matcher, after)
+        }
         return matcher
     }
 
