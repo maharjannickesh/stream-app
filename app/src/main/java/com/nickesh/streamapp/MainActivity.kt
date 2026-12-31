@@ -76,6 +76,7 @@ import com.nickesh.streamapp.data.TmdbClient
 import com.nickesh.streamapp.data.WatchlistState
 import com.nickesh.streamapp.data.WatchlistStore
 import com.nickesh.streamapp.data.XtreamClient
+import com.nickesh.streamapp.data.byPreferredLanguage
 import com.nickesh.streamapp.data.clearForAccountChange
 import com.nickesh.streamapp.data.defaultSource
 import com.nickesh.streamapp.data.movieResume
@@ -840,7 +841,7 @@ private suspend fun playbackExtrasFor(
                     null
                 } else {
                     // One at a time, and one that fails is only left out.
-                    val copies = index.matcher().copies(Kind.SERIES, item.tmdbId)
+                    val copies = byPreferredLanguage(index.matcher().copies(Kind.SERIES, item.tmdbId))
                         .take(MAX_SOURCES_TRIED)
                         .mapNotNull { copy ->
                             orNull { xtream.seriesEpisodes(copy.id) }?.let { copy to it }

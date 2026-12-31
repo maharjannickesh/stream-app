@@ -9,6 +9,7 @@ import com.nickesh.streamapp.data.PlayableTitle
 import com.nickesh.streamapp.data.ProviderEntry
 import com.nickesh.streamapp.data.ProviderEpisode
 import com.nickesh.streamapp.data.TitleDetails
+import com.nickesh.streamapp.data.byPreferredLanguage
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -88,7 +89,7 @@ class TitleViewModel(
 
     private suspend fun fetchEpisodes() {
         var failed = false
-        for (source in title.sources.take(MAX_SOURCES_TRIED)) {
+        for (source in byPreferredLanguage(title.sources).take(MAX_SOURCES_TRIED)) {
             val bySeason = attempt("Episodes") { loadEpisodes(source.id) }
             if (bySeason == null) {
                 failed = true

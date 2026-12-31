@@ -50,6 +50,11 @@ fun defaultSource(sources: List<ProviderEntry>, cap: String?): ProviderEntry {
     return preferredSource(preferred, cap)
 }
 
+/** [sources] reordered so the preferred languages come first (English, then Spanish, then French,
+ *  then any other), keeping the original order within each language. */
+fun byPreferredLanguage(sources: List<ProviderEntry>): List<ProviderEntry> =
+    sources.sortedBy { languageRank(it.language) }
+
 /**
  * Finds the provider's copies of a TMDB title. A tmdbId match wins outright. Only entries the
  * provider gave no tmdbId are matched by name, and with the prefix kept if the cleaned name finds nothing,

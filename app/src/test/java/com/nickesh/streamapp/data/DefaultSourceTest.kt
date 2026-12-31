@@ -46,4 +46,33 @@ class DefaultSourceTest {
         listOf("FR", "French").forEach { assertEquals(it, 2, languageRank(it)) }
         listOf("DE", null, "").forEach { assertEquals("$it", 3, languageRank(it)) }
     }
+
+    private fun ids(sources: List<ProviderEntry>) = byPreferredLanguage(sources).map { it.id }
+
+    @Test
+    fun byPreferredLanguage_putsEnglishThenFrenchAheadOfHigherQualityOthers() {
+        val sources = listOf(entry(1, "1080p", "AR"), entry(2, "720p", "EN"), entry(3, "1080p", "FR"))
+        assertEquals(listOf(2, 3, 1), ids(sources))
+    }
+
+    @Test
+    fun byPreferredLanguage_keepsQualityOrderWithinALanguage() {
+        val sources = listOf(entry(1, "1080p", "EN"), entry(2, "720p", "EN"))
+        assertEquals(listOf(1, 2), ids(sources))
+    }
+
+    @Test
+    fun byPreferredLanguage_noRecognizedLanguage_leavesTheOrderAlone() {
+        val sources = listOf(entry(1, "4K", "AR"), entry(2, "1080p", null), entry(3, "720p", "DE"))
+        assertEquals(sources, byPreferredLanguage(sources))
+    }
+
+    @Test
+    fun byPreferredLanguage_ordersEnglishSpanishFrenchThenTheRest() {
+        val sources = listOf(
+            entry(1, "4K", "AR"), entry(2, "4K", "FR"), entry(3, "1080p", "ES"), entry(4, "1080p", "EN"),
+            entry(5, "720p", null), entry(6, "720p", "FR"), entry(7, "SD", "ES"), entry(8, "SD", "EN"),
+        )
+        assertEquals(listOf(4, 8, 3, 7, 2, 6, 1, 5), ids(sources))
+    }
 }
