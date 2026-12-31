@@ -55,3 +55,9 @@ fun nextEpisodeFrom(
     val label = "${current.title} · S${target.season} E${target.number}"
     return NextEpisode(episodeUrl(target), label, resume, sources)
 }
+
+const val NEXT_WINDOW_MS = 15_000L
+
+/** Whether to offer "Play next episode": a seekable stream with a next episode, near its end. */
+fun shouldShowNextButton(live: Boolean, durationMs: Long, positionMs: Long, hasNext: Boolean): Boolean =
+    !live && hasNext && durationMs > 0 && durationMs - positionMs <= NEXT_WINDOW_MS

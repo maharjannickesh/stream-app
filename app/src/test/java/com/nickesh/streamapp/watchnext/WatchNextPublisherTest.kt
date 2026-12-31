@@ -93,6 +93,11 @@ class WatchNextPublisherTest {
     }
 
     @Test
+    fun aQueuedEpisodeBelongsInTheRowBeforeItIsStarted() {
+        assertTrue(belongsInRow(episode.copy(queued = true, positionMs = 0, durationMs = 0)))
+    }
+
+    @Test
     fun deepLinkRoundTrips() {
         assertEquals("series-7", resumeKeyFrom(resumeDeepLink("series-7")))
     }

@@ -31,6 +31,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -67,12 +68,14 @@ import androidx.media3.exoplayer.text.TextRenderer
 import androidx.media3.ui.PlayerView
 import com.nickesh.streamapp.R
 import com.nickesh.streamapp.config.Config
+import com.nickesh.streamapp.data.DONE
 import com.nickesh.streamapp.data.ResumeItem
 import com.nickesh.streamapp.data.ResumeStore
 import com.nickesh.streamapp.data.Subtitle
 import com.nickesh.streamapp.data.WyzieClient
 import com.nickesh.streamapp.data.progressToSave
 import com.nickesh.streamapp.data.startPosition
+import com.nickesh.streamapp.ui.PillButton
 import com.nickesh.streamapp.ui.glass
 import com.nickesh.streamapp.ui.theme.Tokens
 import com.nickesh.streamapp.ui.tvFocusable
@@ -95,7 +98,8 @@ private val wyzie by lazy { WyzieClient(OkHttpClient()) }
  * A stand-in player with Media3's own controls. [url] carries the provider password. With a
  * [resume] item, playback starts where it was left and the place is saved as it goes. With one and
  * a Wyzie key, the controls also get a subtitles button, and with more than one source a
- * button to change between them in place. A [live] stream gets no seek controls.
+ * button to change between them in place. A [live] stream gets no seek controls. An episode with
+ * another after it offers that one near its end, and queues it once finished.
  */
 @kotlin.OptIn(ExperimentalComposeUiApi::class)
 @OptIn(UnstableApi::class)
@@ -111,6 +115,7 @@ fun PlayerScreen(
     sources: List<PlayerSource> = emptyList(),
     /** Asked for the copies when [sources] is empty, while playback gets going. */
     extrasLoader: (suspend () -> PlaybackExtras)? = null,
+    onPlayNext: (NextEpisode) -> Unit = {},
 ) {
     val context = LocalContext.current
     val player = remember(url) {
@@ -162,10 +167,19 @@ fun PlayerScreen(
         )?.also(store::upsert)
     }
     val watchNext = remember { WatchNextPublisher(context) }
+    var next by remember(url) { mutableStateOf<NextEpisode?>(null) }
     // On leaving, not with every save: the TV's row is only seen once the player is out of the way.
     // A finished item is taken out of the row, as the store has taken it out.
     fun saveAndPublish() {
-        save()?.let(watchNext::publish)
+        val saved = save()
+        saved?.let(watchNext::publish)
+        val n = next
+        // After the save, which took the finished episode out from under the same key.
+        if (n != null && saved != null && saved.progress >= DONE) {
+            val queued = n.resume.copy(queued = true, updatedAt = System.currentTimeMillis())
+            store.upsert(queued)
+            watchNext.publish(queued)
+        }
     }
     DisposableEffect(player) {
         onDispose {
@@ -185,6 +199,15 @@ fun PlayerScreen(
         saveAndPublish()
     }
     BackHandler(onBack = onExit)
+    var positionMs by remember(url) { mutableStateOf(0L) }
+    var durationMs by remember(url) { mutableStateOf(0L) }
+    LaunchedEffect(player) {
+        while (true) {
+            positionMs = player.currentPosition
+            durationMs = player.duration
+            delay(1000)
+        }
+    }
 
     val config = remember { Config.current() }
     // Without both there is nothing to search with or for, and Wyzie is never called.
@@ -205,7 +228,9 @@ fun PlayerScreen(
     // Cancelled with the screen, so leaving the player drops the lookup.
     LaunchedEffect(url) {
         if (sources.isEmpty() && extrasLoader != null) {
-            resolvedSources = withPlaying(extrasLoader().sources, url)
+            val extras = extrasLoader()
+            resolvedSources = withPlaying(extras.sources, url)
+            next = extras.next
         }
     }
     // Added once there is a choice, which may be after the controls are made.
@@ -300,6 +325,22 @@ fun PlayerScreen(
                 fontWeight = FontWeight.Bold,
             )
         }
+        // Not under a panel: taking focus would pull it out of the list.
+        val panelShown = pickerShown || sourcesShown
+        next?.let { n ->
+            if (!panelShown && shouldShowNextButton(live, durationMs, positionMs, true)) {
+                NextEpisodeButton(
+                    onClick = { onPlayNext(n) },
+                    // Seeking back removes the button, and the remote's keys must go somewhere.
+                    onGone = {
+                        playerView?.let {
+                            it.post { if (!pickerShown && !sourcesShown) it.requestFocus() }
+                        }
+                    },
+                    modifier = Modifier.align(Alignment.BottomEnd),
+                )
+            }
+        }
         if (pickerShown) {
             OverControls(playerView, onBack = { pickerShown = false })
             SubtitlePicker(
@@ -319,6 +360,24 @@ fun PlayerScreen(
             )
         }
     }
+}
+
+/** Takes focus as it appears, so that OK plays the next episode. */
+@Composable
+private fun NextEpisodeButton(onClick: () -> Unit, onGone: () -> Unit, modifier: Modifier = Modifier) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        // A panel that has just closed gives focus back to the player first.
+        withFrameNanos {}
+        focus.requestFocus()
+    }
+    DisposableEffect(Unit) { onDispose { onGone() } }
+    PillButton(
+        "▶  Play next episode",
+        modifier.padding(end = Tokens.SafeH, bottom = Tokens.SafeV).focusRequester(focus),
+        primary = true,
+        onClick = onClick,
+    )
 }
 
 /** While a panel is up: Back closes it, and the player's controls are out of the way. */

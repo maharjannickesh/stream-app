@@ -87,8 +87,9 @@ fun watchNextRow(item: ResumeItem): WatchNextRow {
     )
 }
 
-/** The same window as the in-app Continue Watching rail. */
-fun belongsInRow(item: ResumeItem): Boolean = item.progress >= STARTED_MIN && item.progress < DONE
+/** The same items as the in-app Continue Watching rail: queued, or started and unfinished. */
+fun belongsInRow(item: ResumeItem): Boolean =
+    item.queued || (item.progress >= STARTED_MIN && item.progress < DONE)
 
 /** One of this app's rows as the TV holds it; [browsable] is false once the user removed it. */
 data class ExistingRow(val id: Long, val key: String?, val browsable: Boolean)
@@ -107,7 +108,8 @@ fun staleRows(rows: List<ExistingRow>, keep: Set<String>): List<Long> {
 class WatchNextPublisher(context: Context) {
     private val resolver: ContentResolver = context.applicationContext.contentResolver
 
-    /** Adds or updates the row for [item], or removes it if it is finished or barely started. */
+    /** Adds or updates the row for [item], or removes it if it is finished, or barely
+     * started and not queued. */
     fun publish(item: ResumeItem) {
         if (belongsInRow(item)) upsert(item) else remove(item.key)
     }

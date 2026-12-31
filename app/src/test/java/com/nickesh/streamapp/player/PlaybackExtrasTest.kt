@@ -6,7 +6,9 @@ import com.nickesh.streamapp.data.ProviderEpisode
 import com.nickesh.streamapp.data.ResumeItem
 import com.nickesh.streamapp.data.ResumeKind
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlaybackExtrasTest {
@@ -128,5 +130,27 @@ class PlaybackExtrasTest {
         val next = NextEpisode("http://example.invalid/secret", "A", current, emptyList())
 
         assertEquals("NextEpisode(label=A)", next.toString())
+    }
+
+    @Test
+    fun nextButtonShowsInTheLastFifteenSeconds() {
+        assertTrue(shouldShowNextButton(false, 3_600_000, 3_585_000, true))
+        assertTrue(shouldShowNextButton(false, 3_600_000, 3_590_000, true))
+        assertTrue(shouldShowNextButton(false, 3_600_000, 3_600_000, true))
+    }
+
+    @Test
+    fun nextButtonStaysAwayUntilThen() {
+        assertFalse(shouldShowNextButton(false, 3_600_000, 3_584_999, true))
+        assertFalse(shouldShowNextButton(false, 3_600_000, 3_500_000, true))
+    }
+
+    @Test
+    fun noNextButtonWithoutAnEndOrANextEpisode() {
+        assertFalse(shouldShowNextButton(true, 3_600_000, 3_590_000, true))
+        assertFalse(shouldShowNextButton(false, 0, 0, true))
+        // Media3's "unknown" length.
+        assertFalse(shouldShowNextButton(false, Long.MIN_VALUE + 1, 0, true))
+        assertFalse(shouldShowNextButton(false, 3_600_000, 3_590_000, false))
     }
 }
