@@ -3,6 +3,7 @@ package com.nickesh.streamapp.data
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.util.IdentityHashMap
 
@@ -11,25 +12,35 @@ import java.util.IdentityHashMap
  * and building them again.
  *
  * A header (magic, [FORMAT_VERSION], app version, catalog stamp), then every entry once, then the
- * three maps, which refer to entries by their position in that table.
+ * three maps, which refer to entries by their position in that table, and an end marker that must be
+ * the last thing in the file.
  */
 object CatalogSnapshot {
     /** Bump whenever CatalogMatcher's index-building or normalize/NameTags key logic changes. */
     const val FORMAT_VERSION: Int = 1
 
     private const val MAGIC = 0x58534E50 // "XSNP"
+    private const val END_MAGIC = 0x58454E44 // "XEND"
     private const val BUFFER_BYTES = 64 * 1024
+
+    /** The most room set aside on the word of a count in the file; past it, collections grow. */
+    private const val MAX_INITIAL_CAPACITY = 1 shl 18
 
     /** Replaces [file] with a snapshot of [matcher]. On failure returns false and leaves [file] as it was. */
     fun write(file: File, matcher: CatalogMatcher, catalogStamp: Long, appVersion: Int): Boolean {
         val temp = File(file.path + ".tmp")
         val written = try {
-            DataOutputStream(temp.outputStream().buffered(BUFFER_BYTES)).use { out ->
+            val stream = FileOutputStream(temp)
+            DataOutputStream(stream.buffered(BUFFER_BYTES)).use { out ->
                 out.writeInt(MAGIC)
                 out.writeInt(FORMAT_VERSION)
                 out.writeInt(appVersion)
                 out.writeLong(catalogStamp)
                 out.writeIndexes(matcher)
+                out.writeInt(END_MAGIC)
+                // On disk before the rename, so a power cut cannot leave a half-written snapshot.
+                out.flush()
+                stream.fd.sync()
             }
             temp.renameTo(file)
         } catch (e: IOException) {
@@ -52,14 +63,16 @@ object CatalogSnapshot {
                 input.readInt() == FORMAT_VERSION &&
                 input.readInt() == appVersion &&
                 input.readLong() == catalogStamp
-            // No count in a sound file exceeds its length, which keeps a damaged one from
-            // asking for gigabytes.
-            if (current) input.readIndexes(maxCount = file.length()) else null
+            if (!current) return@use null
+            // Everything counted takes at least four bytes.
+            val matcher = input.readIndexes(maxCount = file.length() / 4)
+            // Zeros left by a lost write can parse as empty lists and maps; the marker cannot.
+            matcher.takeIf { input.readInt() == END_MAGIC && input.read() == -1 }
         }
     } catch (e: IOException) {
         null
     } catch (e: RuntimeException) {
-        // A damaged count, kind or entry position.
+        // A damaged kind or entry position.
         null
     }
 
@@ -106,16 +119,16 @@ object CatalogSnapshot {
         fun readCount(): Int = readInt().also { if (it < 0 || it > maxCount) throw IOException() }
 
         val size = readCount()
-        val table = ArrayList<ProviderEntry>(size)
+        val table = ArrayList<ProviderEntry>(minOf(size, MAX_INITIAL_CAPACITY))
         repeat(size) { table.add(readEntry()) }
 
         fun <K> readMap(readKey: () -> K): Map<K, List<ProviderEntry>> {
             val keys = readCount()
-            val map = HashMap<K, List<ProviderEntry>>(keys * 4 / 3 + 1)
+            val map = HashMap<K, List<ProviderEntry>>(minOf(keys, MAX_INITIAL_CAPACITY) * 4 / 3 + 1)
             repeat(keys) {
                 val key = readKey()
                 val count = readCount()
-                val list = ArrayList<ProviderEntry>(count)
+                val list = ArrayList<ProviderEntry>(minOf(count, MAX_INITIAL_CAPACITY))
                 repeat(count) { list.add(table[readInt()]) }
                 map[key] = list
             }

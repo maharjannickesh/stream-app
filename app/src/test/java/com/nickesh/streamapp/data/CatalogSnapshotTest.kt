@@ -82,6 +82,25 @@ class CatalogSnapshotTest {
         }
     }
 
+    /** A power cut can leave the file at full length with its unflushed tail as zeros. */
+    @Test
+    fun readRejectsAZeroFilledTail() {
+        val file = written()
+        val bytes = file.readBytes()
+        // From just past the 20-byte header (the whole body) down to the last byte alone.
+        for (from in 20 until bytes.size) {
+            file.writeBytes(bytes.copyOf().also { it.fill(0, from, it.size) })
+            assertNull("zeros from $from", CatalogSnapshot.read(file, 100, 5))
+        }
+    }
+
+    @Test
+    fun readRejectsBytesAfterTheEnd() {
+        val file = written()
+        file.appendBytes(byteArrayOf(0))
+        assertNull(CatalogSnapshot.read(file, 100, 5))
+    }
+
     @Test
     fun readRejectsCorruptSizesAndIndexesWithoutThrowing() {
         val file = written()
