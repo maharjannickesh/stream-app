@@ -691,6 +691,8 @@ class MainActivity : ComponentActivity() {
     private fun openSaved(summary: TitleSummary) {
         // A second OK while the catalog is still being indexed must not open the page twice.
         if (openingSaved?.isActive == true) return
+        // The lookup can take a while until the index is loaded, so say the OK was heard.
+        if (!catalogIndex.isReady()) savedNotice = "Preparing your library…"
         openingSaved = lifecycleScope.launch {
             val index = catalogIndex
             val sources = withContext(Dispatchers.IO) { orNull { index.matcher().match(summary) } }
