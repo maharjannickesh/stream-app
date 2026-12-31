@@ -8,6 +8,9 @@ data class PlayableTitle(val summary: TitleSummary, val sources: List<ProviderEn
 
 private val QUALITY_ORDER = listOf("4K", "1080p", "720p", "SD")
 
+/** Preferred play languages, best first; anything else ranks after these. */
+private val LANGUAGE_ORDER = listOf("EN", "ES", "FR")
+
 /**
  * The copy Play starts: the best one at or below [cap], else the lowest tagged one. An untagged copy
  * (often a CAM) is never chosen because of a cap. [sources] is non-empty and best first; a null or
@@ -20,6 +23,31 @@ fun preferredSource(sources: List<ProviderEntry>, cap: String?): ProviderEntry {
     return sources.firstOrNull { QUALITY_ORDER.indexOf(it.quality) >= capIndex }
         ?: sources.lastOrNull { it.quality != null }
         ?: sources.first()
+}
+
+/** Rank of a source's [language] for default Play: 0=EN, 1=ES, 2=FR, 3=anything else or none. */
+fun languageRank(language: String?): Int {
+    val code = language?.trim()?.uppercase() ?: return LANGUAGE_ORDER.size
+    // Accept the 2-letter code and the common longer forms.
+    val normalized = when {
+        code.startsWith("EN") -> "EN"
+        code.startsWith("ES") || code.startsWith("SPA") -> "ES"
+        code.startsWith("FR") || code.startsWith("FRE") || code.startsWith("FRA") -> "FR"
+        else -> code
+    }
+    val i = LANGUAGE_ORDER.indexOf(normalized)
+    return if (i >= 0) i else LANGUAGE_ORDER.size
+}
+
+/**
+ * The copy Play starts: the preferred language first (English, then Spanish, then French, then any
+ * other), and within that language the best quality at/below [cap] (as [preferredSource] chooses).
+ * [sources] is non-empty and best-quality-first.
+ */
+fun defaultSource(sources: List<ProviderEntry>, cap: String?): ProviderEntry {
+    val bestRank = sources.minOf { languageRank(it.language) }
+    val preferred = sources.filter { languageRank(it.language) == bestRank }
+    return preferredSource(preferred, cap)
 }
 
 /**

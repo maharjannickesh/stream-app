@@ -62,9 +62,9 @@ import com.nickesh.streamapp.data.ProviderEntry
 import com.nickesh.streamapp.data.ProviderEpisode
 import com.nickesh.streamapp.data.ResumeItem
 import com.nickesh.streamapp.data.TitleDetails
+import com.nickesh.streamapp.data.defaultSource
 import com.nickesh.streamapp.data.episodeResume
 import com.nickesh.streamapp.data.movieResume
-import com.nickesh.streamapp.data.preferredSource
 import com.nickesh.streamapp.player.PlayerSource
 import com.nickesh.streamapp.player.movieSources
 import com.nickesh.streamapp.player.sourceLabel
@@ -118,9 +118,9 @@ fun TitleScreen(
         )
     }
     // The copy a movie's Play starts. A series has no cap: its episodes carry no quality.
-    val defaultSource = {
+    val playSource = {
         vm.title.sources.takeIf { it.isNotEmpty() }
-            ?.let { preferredSource(it, if (isSeries) null else Config.current().maxQuality) }
+            ?.let { defaultSource(it, if (isSeries) null else Config.current().maxQuality) }
     }
     val playEpisode = { episode: ProviderEpisode ->
         onPlay(
@@ -200,7 +200,7 @@ fun TitleScreen(
                             // The tabs below show the provider's seasons, so the count must match them.
                             episodes?.let { ready -> details.copy(seasonCount = ready.seasons.count { it > 0 }) }
                                 ?: details,
-                            defaultSource(),
+                            playSource(),
                         ),
                         overview = details.summary.overview ?: summary.overview ?: NO_DESCRIPTION,
                     )
@@ -211,7 +211,7 @@ fun TitleScreen(
                     ) {
                         if (!isSeries) {
                             PillButton("▶  Play", Modifier.focusRequester(playFocus), primary = true) {
-                                defaultSource()?.let(playMovie)
+                                playSource()?.let(playMovie)
                             }
                         } else if (episodes != null) {
                             val target = episodes.bySeason.getValue(episodes.firstSeason).first()
