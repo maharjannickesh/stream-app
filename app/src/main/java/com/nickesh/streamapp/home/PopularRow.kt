@@ -44,9 +44,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nickesh.streamapp.data.PlayableTitle
 import com.nickesh.streamapp.ui.Artwork
+import com.nickesh.streamapp.ui.LocalCardMenu
+import com.nickesh.streamapp.ui.LocalWatchlist
 import com.nickesh.streamapp.ui.onDpad
 import com.nickesh.streamapp.ui.theme.Tokens
 import com.nickesh.streamapp.ui.tvFocusable
+import com.nickesh.streamapp.ui.watchlistMenuItems
 
 // Space around the cards so the focus glow is not cut off flat by the row's bounds.
 private val GlowRoom = 16.dp
@@ -63,6 +66,8 @@ fun PopularRow(
     onUp: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val watchlist = LocalWatchlist.current
+    val menu = LocalCardMenu.current
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = state.thumb)
     val edge = with(LocalDensity.current) { Tokens.SafeH.toPx() }
     // Scrolls only as far as needed to keep the focused poster inside the safe area.
@@ -126,7 +131,13 @@ fun PopularRow(
                                     else -> false
                                 }
                             }
-                            .tvFocusable(RoundedCornerShape(Tokens.CardRadius)) { onOpen(title) },
+                            .tvFocusable(
+                                RoundedCornerShape(Tokens.CardRadius),
+                                onLongClick = {
+                                    val items = watchlistMenuItems(title.summary, watchlist)
+                                    menu.show(title.summary.title, items)
+                                },
+                            ) { onOpen(title) },
                     ) {
                         Artwork(
                             title.summary.posterUrl ?: title.summary.backdropUrl,

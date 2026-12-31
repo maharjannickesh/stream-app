@@ -38,17 +38,23 @@ import androidx.compose.ui.unit.sp
 import com.nickesh.streamapp.data.GenreRail
 import com.nickesh.streamapp.data.PlayableTitle
 import com.nickesh.streamapp.ui.Artwork
+import com.nickesh.streamapp.ui.LocalCardMenu
+import com.nickesh.streamapp.ui.LocalWatchlist
 import com.nickesh.streamapp.ui.RingInset
 import com.nickesh.streamapp.ui.onDpad
 import com.nickesh.streamapp.ui.ringedPill
 import com.nickesh.streamapp.ui.theme.Tokens
 import com.nickesh.streamapp.ui.tvFocusable
+import com.nickesh.streamapp.ui.watchlistMenuItems
 import java.util.Locale
 
 // Space around the cards so the focus glow is not cut off flat by the row's bounds.
 private val GlowRoom = 16.dp
 
-/** A portrait poster; the title stands in while there is no artwork. */
+/**
+ * A portrait poster; the title stands in while there is no artwork. Holding OK offers to add it to
+ * the watchlist or take it off.
+ */
 @Composable
 fun PosterCard(
     title: PlayableTitle,
@@ -58,12 +64,20 @@ fun PosterCard(
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(Tokens.CardRadius)
+    val watchlist = LocalWatchlist.current
+    val menu = LocalCardMenu.current
     Box(
         modifier
             .size(Tokens.CardW, Tokens.CardH)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onDpad(onDpad)
-            .tvFocusable(shape, onClick = onClick),
+            .tvFocusable(
+                shape,
+                onLongClick = {
+                    menu.show(title.summary.title, watchlistMenuItems(title.summary, watchlist))
+                },
+                onClick = onClick,
+            ),
     ) {
         Artwork(
             title.summary.posterUrl ?: title.summary.backdropUrl,

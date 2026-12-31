@@ -70,6 +70,8 @@ import com.nickesh.streamapp.data.ResumeStore
 import com.nickesh.streamapp.data.ServicesRepository
 import com.nickesh.streamapp.data.TitleSource
 import com.nickesh.streamapp.data.TmdbClient
+import com.nickesh.streamapp.data.WatchlistState
+import com.nickesh.streamapp.data.WatchlistStore
 import com.nickesh.streamapp.data.XtreamClient
 import com.nickesh.streamapp.data.clearForAccountChange
 import com.nickesh.streamapp.data.movieResume
@@ -120,6 +122,10 @@ import com.nickesh.streamapp.services.SearchViewModel
 import com.nickesh.streamapp.title.MAX_SOURCES_TRIED
 import com.nickesh.streamapp.title.TitleScreen
 import com.nickesh.streamapp.title.TitleViewModel
+import com.nickesh.streamapp.ui.CardMenuHost
+import com.nickesh.streamapp.ui.LocalCardMenu
+import com.nickesh.streamapp.ui.LocalWatchlist
+import com.nickesh.streamapp.ui.rememberCardMenuController
 import com.nickesh.streamapp.ui.settings.SettingsScreen
 import com.nickesh.streamapp.ui.settings.SetupScreen
 import com.nickesh.streamapp.ui.settings.accountChanged
@@ -164,6 +170,9 @@ class MainActivity : ComponentActivity() {
     // One of each: a store locks only against itself.
     private val favoritesStore by lazy { FavoritesStore(applicationContext.cacheDir) }
     private val recentsStore by lazy { RecentsStore(applicationContext.cacheDir) }
+    // In files, not the cache: it is picked by hand and nothing could fetch it again.
+    private val watchlistStore by lazy { WatchlistStore(applicationContext.filesDir) }
+    private val watchlist by lazy { WatchlistState(watchlistStore, lifecycleScope) }
     private val catalog by lazy { ProviderCatalog(xtream, applicationContext.cacheDir) }
     // One index shared by Home and the browse sections, so the catalog is read and indexed once per
     // account rather than once per screen: two builds at once thrash a low-memory TV into swap.
@@ -346,7 +355,13 @@ class MainActivity : ComponentActivity() {
             needsRebuild(config, current) -> LaunchedEffect(current) { rebuild(current) }
             !current.isConfigured -> SetupScreen(http)
             else -> Box(Modifier.fillMaxSize()) {
-                CompositionLocalProvider(LocalPreviewsPaused provides screensaver.active) { Screens() }
+                val cardMenu = rememberCardMenuController()
+                CompositionLocalProvider(
+                    LocalPreviewsPaused provides screensaver.active,
+                    LocalWatchlist provides watchlist,
+                    LocalCardMenu provides cardMenu,
+                ) { Screens() }
+                CardMenuHost(cardMenu)
                 ScreensaverOverlay()
             }
         }
@@ -386,6 +401,8 @@ class MainActivity : ComponentActivity() {
         if (shouldClearLiveSaves(config, new)) {
             favoritesStore.clear()
             recentsStore.clear()
+            // Directly: recreate() would cancel a write still queued.
+            watchlistStore.clear()
         }
         recreate()
     }
