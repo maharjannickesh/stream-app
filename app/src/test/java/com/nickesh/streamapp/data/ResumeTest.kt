@@ -38,10 +38,18 @@ class ResumeTest {
     }
 
     @Test
-    fun savedProgressIsNoLongerQueued() {
+    fun queuedItemStaysQueuedUntilStarted() {
         val queued = episode(2).copy(queued = true)
 
-        assertEquals(false, progressToSave(queued, queued, 40, 1_000, 5)?.queued)
+        assertEquals(true, progressToSave(queued, queued, 10, 1_000, 5)?.queued)
+        assertEquals(false, progressToSave(queued, queued, 30, 1_000, 5)?.queued)
+        assertEquals(false, progressToSave(queued, queued, 100, 1_000, 5)?.queued)
+    }
+
+    @Test
+    fun itemThatWasNotQueuedNeverBecomesQueued() {
+        assertEquals(false, progressToSave(episode(1), null, 10, 1_000, 5)?.queued)
+        assertEquals(false, progressToSave(episode(1), null, 100, 1_000, 5)?.queued)
     }
 
     @Test

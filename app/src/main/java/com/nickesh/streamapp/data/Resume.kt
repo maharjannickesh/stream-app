@@ -59,8 +59,7 @@ fun progressToSave(
         positionMs = positionMs,
         durationMs = durationMs,
         updatedAt = now,
-        queued = false,
-    )
+    ).let { it.copy(queued = it.queued && it.progress < STARTED_MIN) }
     val replacesAnother = saved != null && !saved.sameVideoAs(playing)
     return item.takeUnless { replacesAnother && it.progress < STARTED_MIN }
 }
