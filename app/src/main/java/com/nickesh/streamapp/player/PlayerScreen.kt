@@ -201,7 +201,9 @@ fun PlayerScreen(
     BackHandler(onBack = onExit)
     var positionMs by remember(url) { mutableStateOf(0L) }
     var durationMs by remember(url) { mutableStateOf(0L) }
-    LaunchedEffect(player) {
+    // Only the next-episode button reads these, so nothing else is recomposed every second.
+    LaunchedEffect(player, next, live) {
+        if (live || next == null) return@LaunchedEffect
         while (true) {
             positionMs = player.currentPosition
             durationMs = player.duration
@@ -337,7 +339,7 @@ fun PlayerScreen(
                             it.post { if (!pickerShown && !sourcesShown) it.requestFocus() }
                         }
                     },
-                    modifier = Modifier.align(Alignment.BottomEnd),
+                    modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
         }
@@ -374,7 +376,8 @@ private fun NextEpisodeButton(onClick: () -> Unit, onGone: () -> Unit, modifier:
     DisposableEffect(Unit) { onDispose { onGone() } }
     PillButton(
         "▶  Play next episode",
-        modifier.padding(end = Tokens.SafeH, bottom = Tokens.SafeV).focusRequester(focus),
+        // Clear of the controls' timeline, which sits along the bottom.
+        modifier.padding(bottom = 132.dp).focusRequester(focus),
         primary = true,
         onClick = onClick,
     )
