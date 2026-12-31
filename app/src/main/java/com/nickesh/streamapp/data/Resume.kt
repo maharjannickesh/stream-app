@@ -55,7 +55,12 @@ fun progressToSave(
 ): ResumeItem? {
     // Covers Media3's "unknown", which is negative.
     if (durationMs <= 0 || positionMs < 0) return null
-    val item = playing.copy(positionMs = positionMs, durationMs = durationMs, updatedAt = now)
+    val item = playing.copy(
+        positionMs = positionMs,
+        durationMs = durationMs,
+        updatedAt = now,
+        queued = false,
+    )
     val replacesAnother = saved != null && !saved.sameVideoAs(playing)
     return item.takeUnless { replacesAnother && it.progress < STARTED_MIN }
 }

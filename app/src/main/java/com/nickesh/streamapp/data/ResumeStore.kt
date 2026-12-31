@@ -42,6 +42,7 @@ data class ResumeItem(
     val positionMs: Long,
     val durationMs: Long,
     val updatedAt: Long,
+    val queued: Boolean = false, // a next episode put in Continue Watching before it has started
 ) {
     val progress: Float
         get() = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
@@ -72,10 +73,10 @@ class ResumeStore(cacheDir: File) {
         write(read().filterNot { it.key == key })
     }
 
-    /** Started and unfinished items, most recent first. */
+    /** Queued items, and started and unfinished ones, most recent first. */
     @Synchronized
     fun inProgress(): List<ResumeItem> = read()
-        .filter { it.progress >= STARTED_MIN && it.progress < DONE }
+        .filter { it.queued || (it.progress >= STARTED_MIN && it.progress < DONE) }
         .sortedByDescending { it.updatedAt }
         .take(MAX)
 

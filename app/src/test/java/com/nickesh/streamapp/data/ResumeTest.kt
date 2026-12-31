@@ -38,6 +38,13 @@ class ResumeTest {
     }
 
     @Test
+    fun savedProgressIsNoLongerQueued() {
+        val queued = episode(2).copy(queued = true)
+
+        assertEquals(false, progressToSave(queued, queued, 40, 1_000, 5)?.queued)
+    }
+
+    @Test
     fun unknownLengthSavesNothing() {
         assertNull(progressToSave(episode(1), null, 40, Long.MIN_VALUE + 1, 5))
         assertNull(progressToSave(episode(1), null, 40, 0, 5))

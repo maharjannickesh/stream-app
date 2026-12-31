@@ -84,6 +84,23 @@ class ResumeStoreTest {
     }
 
     @Test
+    fun queuedItemIsInProgressBeforeItHasStarted() {
+        val queued = item(2, positionMs = 0).copy(durationMs = 0, queued = true)
+        store.upsert(item(1))
+        store.upsert(queued)
+        store.upsert(item(3))
+
+        assertEquals(listOf(item(3), queued, item(1)), store.inProgress())
+    }
+
+    @Test
+    fun finishedItemIsLeftOutEvenWhenQueued() {
+        store.upsert(item(1, positionMs = 950).copy(queued = true))
+
+        assertEquals(emptyList<ResumeItem>(), store.inProgress())
+    }
+
+    @Test
     fun tenMostRecentAreReturnedNewestFirst() {
         // Inserted out of order so insertion order cannot pass for recency.
         listOf(5, 12, 1, 9, 3, 11, 7, 2, 10, 4, 8, 6).forEach { store.upsert(item(it)) }
