@@ -16,7 +16,11 @@ import java.util.IdentityHashMap
  * the last thing in the file.
  */
 object CatalogSnapshot {
-    /** Bump whenever CatalogMatcher's index-building or normalize/NameTags key logic changes. */
+    /**
+     * Bump whenever the on-disk shape or its meaning changes: CatalogMatcher's index-building or
+     * normalize/NameTags key logic, or ProviderEntry's fields (a new field is silently dropped on
+     * load unless writeEntry/readEntry and this version both change).
+     */
     const val FORMAT_VERSION: Int = 1
 
     private const val MAGIC = 0x58534E50 // "XSNP"
