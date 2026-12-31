@@ -110,7 +110,7 @@ fun PlayerScreen(
     /** The copies of what is playing, [url] among them. */
     sources: List<PlayerSource> = emptyList(),
     /** Asked for the copies when [sources] is empty, while playback gets going. */
-    sourceLoader: (suspend () -> List<PlayerSource>)? = null,
+    extrasLoader: (suspend () -> PlaybackExtras)? = null,
 ) {
     val context = LocalContext.current
     val player = remember(url) {
@@ -204,7 +204,9 @@ fun PlayerScreen(
     var resolvedSources by remember(url) { mutableStateOf(sources) }
     // Cancelled with the screen, so leaving the player drops the lookup.
     LaunchedEffect(url) {
-        if (sources.isEmpty() && sourceLoader != null) resolvedSources = withPlaying(sourceLoader(), url)
+        if (sources.isEmpty() && extrasLoader != null) {
+            resolvedSources = withPlaying(extrasLoader().sources, url)
+        }
     }
     // Added once there is a choice, which may be after the controls are made.
     val hasChoice = shouldShowSourcesButton(resolvedSources)

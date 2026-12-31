@@ -98,11 +98,13 @@ import com.nickesh.streamapp.live.freshKey
 import com.nickesh.streamapp.nav.Navigator
 import com.nickesh.streamapp.nav.Screen
 import com.nickesh.streamapp.nav.sectionOf
+import com.nickesh.streamapp.player.PlaybackExtras
 import com.nickesh.streamapp.player.PlayerScreen
 import com.nickesh.streamapp.player.PlayerSource
 import com.nickesh.streamapp.player.episodeSourcesFrom
 import com.nickesh.streamapp.player.movieSources
 import com.nickesh.streamapp.player.movieSourcesFrom
+import com.nickesh.streamapp.player.nextEpisodeFrom
 import com.nickesh.streamapp.refresh.Notice
 import com.nickesh.streamapp.refresh.NoticePill
 import com.nickesh.streamapp.refresh.PROACTIVE_THRESHOLD_MS
@@ -333,7 +335,7 @@ class MainActivity : ComponentActivity() {
                     resumeUrl(item),
                     item.title,
                     item,
-                    sourceLoader = sourceLoaderFor(item, emptyList()),
+                    extrasLoader = extrasLoaderFor(item, emptyList()),
                 )
             }
         }
@@ -343,15 +345,15 @@ class MainActivity : ComponentActivity() {
         xtream.resumeUrl(item.kind, item.streamId, item.container)
 
     /** Only a play that can be resumed, and came without its copies, has them looked up. */
-    private fun sourceLoaderFor(
+    private fun extrasLoaderFor(
         resume: ResumeItem?,
         sources: List<PlayerSource>,
-    ): (suspend () -> List<PlayerSource>)? {
+    ): (suspend () -> PlaybackExtras)? {
         if (resume == null || sources.isNotEmpty()) return null
         // Locals: the screen stack outlives the activity.
         val index = catalogIndex
         val client = xtream
-        return { sourcesFor(resume, index, client) }
+        return { playbackExtrasFor(resume, index, client) }
     }
 
     /** Setup until there are credentials, and a rebuild when they change, whoever saved them. */
@@ -471,7 +473,7 @@ class MainActivity : ComponentActivity() {
                     resume,
                     live,
                     sources = sources,
-                    sourceLoader = sourceLoaderFor(resume, sources),
+                    extrasLoader = extrasLoaderFor(resume, sources),
                 ),
             )
         }
@@ -633,7 +635,7 @@ class MainActivity : ComponentActivity() {
                             onExit = back,
                             live = top.live,
                             sources = top.sources,
-                            sourceLoader = top.sourceLoader,
+                            extrasLoader = top.extrasLoader,
                         )
                     }
                 }
@@ -801,23 +803,25 @@ class MainActivity : ComponentActivity() {
 }
 
 /**
- * The copies of the movie or episode [item] is of. None if it is not in the catalog or the lookup
- * fails: there is then just no choice to offer.
+ * The copies of the movie or episode [item] is of, and for an episode the one after it. Neither if
+ * it is not in the catalog or the lookup fails: there is then just nothing more to offer.
  */
-private suspend fun sourcesFor(
+private suspend fun playbackExtrasFor(
     item: ResumeItem,
     index: CatalogIndex,
     xtream: XtreamClient,
-): List<PlayerSource> = withContext(Dispatchers.IO) {
+): PlaybackExtras = withContext(Dispatchers.IO) {
     orNull {
         when (item.kind) {
-            ResumeKind.MOVIE ->
-                movieSourcesFrom(index.matcher().copies(Kind.MOVIE, item.tmdbId), xtream::movieUrl)
+            ResumeKind.MOVIE -> PlaybackExtras(
+                movieSourcesFrom(index.matcher().copies(Kind.MOVIE, item.tmdbId), xtream::movieUrl),
+                null,
+            )
             ResumeKind.EPISODE -> {
                 val season = item.season
                 val episode = item.episode
                 if (season == null || episode == null) {
-                    emptyList()
+                    null
                 } else {
                     // One at a time, and one that fails is only left out.
                     val copies = index.matcher().copies(Kind.SERIES, item.tmdbId)
@@ -825,11 +829,14 @@ private suspend fun sourcesFor(
                         .mapNotNull { copy ->
                             orNull { xtream.seriesEpisodes(copy.id) }?.let { copy to it }
                         }
-                    episodeSourcesFrom(copies, season, episode, xtream::episodeUrl)
+                    PlaybackExtras(
+                        episodeSourcesFrom(copies, season, episode, xtream::episodeUrl),
+                        nextEpisodeFrom(item, copies, xtream::episodeUrl),
+                    )
                 }
             }
         }
-    }.orEmpty()
+    } ?: PlaybackExtras(emptyList(), null)
 }
 
 private inline fun <T> orNull(block: () -> T): T? =

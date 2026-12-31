@@ -4,6 +4,7 @@ import com.nickesh.streamapp.data.Kind
 import com.nickesh.streamapp.data.PlayableTitle
 import com.nickesh.streamapp.data.TitleSummary
 import com.nickesh.streamapp.home.MenuItem
+import com.nickesh.streamapp.player.PlaybackExtras
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -147,12 +148,26 @@ class NavigatorTest {
     }
 
     @Test
-    fun push_samePlayerWithAnotherSourceLoader_stacksItOnce() {
+    fun push_samePlayerWithAnotherExtrasLoader_stacksItOnce() {
         val navigator = Navigator()
 
-        navigator.push(player.copy(sourceLoader = { emptyList() }))
-        navigator.push(player.copy(sourceLoader = { listOf() }))
+        navigator.push(player.copy(extrasLoader = { PlaybackExtras(emptyList(), null) }))
+        navigator.push(player.copy(extrasLoader = { PlaybackExtras(listOf(), null) }))
 
         assertEquals(2, navigator.stack.value.size)
+    }
+
+    @Test
+    fun replaceTop_swapsTheTopScreen_andPopStillReturnsToTheOneBelow() {
+        val navigator = Navigator()
+        navigator.push(title)
+        navigator.push(player)
+        val next = Screen.Player("http://example.invalid/b", "B", resume = null)
+
+        navigator.replaceTop(next)
+        assertEquals(listOf(Screen.Home, title, next), navigator.stack.value)
+        navigator.pop()
+
+        assertEquals(listOf(Screen.Home, title), navigator.stack.value)
     }
 }
