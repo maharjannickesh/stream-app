@@ -639,6 +639,19 @@ class MainActivity : ComponentActivity() {
                             live = top.live,
                             sources = top.sources,
                             extrasLoader = top.extrasLoader,
+                            onPlayNext = { next ->
+                                // No sources, so the new player looks up its own copies and
+                                // next episode.
+                                nav.navigator.replaceTop(
+                                    Screen.Player(
+                                        next.url,
+                                        next.label,
+                                        next.resume,
+                                        sources = emptyList(),
+                                        extrasLoader = extrasLoaderFor(next.resume, emptyList()),
+                                    ),
+                                )
+                            },
                         )
                     }
                 }

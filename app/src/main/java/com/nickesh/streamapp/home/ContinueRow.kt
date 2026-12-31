@@ -203,6 +203,9 @@ fun ContinueRow(
     }
 }
 
+/** A queued title has not been started, so has no progress to show. */
+internal fun showsProgressBar(progress: Float) = progress > 0f
+
 @Composable
 private fun ContinueCard(
     item: ResumeItem,
@@ -221,18 +224,25 @@ private fun ContinueCard(
             Modifier.fillMaxSize().clip(shape),
             label = item.title,
         )
-        // Inset, so the focus ring does not cover it.
-        val bar = RoundedCornerShape(3.dp)
-        Box(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .padding(horizontal = 12.dp, vertical = 10.dp)
-                .fillMaxWidth()
-                .height(5.dp)
-                .clip(bar)
-                .background(Color.Black.copy(alpha = 0.6f)),
-        ) {
-            Box(Modifier.fillMaxWidth(item.progress).fillMaxHeight().background(Tokens.Accent, bar))
+        if (showsProgressBar(item.progress)) {
+            // Inset, so the focus ring does not cover it.
+            val bar = RoundedCornerShape(3.dp)
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .fillMaxWidth()
+                    .height(5.dp)
+                    .clip(bar)
+                    .background(Color.Black.copy(alpha = 0.6f)),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(item.progress)
+                        .fillMaxHeight()
+                        .background(Tokens.Accent, bar),
+                )
+            }
         }
     }
 }
