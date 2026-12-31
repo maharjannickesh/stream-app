@@ -47,6 +47,23 @@ class ResumeTest {
     }
 
     @Test
+    fun queuedEpisodeOpenedFromElsewhereStaysQueuedUntilStarted() {
+        val saved = episode(2).copy(queued = true)
+
+        assertEquals(true, progressToSave(episode(2), saved, 10, 1_000, 5)?.queued)
+        assertEquals(false, progressToSave(episode(2), saved, 30, 1_000, 5)?.queued)
+    }
+
+    @Test
+    fun anotherEpisodeDoesNotInheritQueued() {
+        val saved = episode(2).copy(queued = true)
+
+        // Below the start mark it is not saved at all, so the queued card stays.
+        assertNull(progressToSave(episode(1), saved, 10, 1_000, 5))
+        assertEquals(false, progressToSave(episode(1), saved, 30, 1_000, 5)?.queued)
+    }
+
+    @Test
     fun itemThatWasNotQueuedNeverBecomesQueued() {
         assertEquals(false, progressToSave(episode(1), null, 10, 1_000, 5)?.queued)
         assertEquals(false, progressToSave(episode(1), null, 100, 1_000, 5)?.queued)

@@ -55,11 +55,10 @@ fun progressToSave(
 ): ResumeItem? {
     // Covers Media3's "unknown", which is negative.
     if (durationMs <= 0 || positionMs < 0) return null
-    val item = playing.copy(
-        positionMs = positionMs,
-        durationMs = durationMs,
-        updatedAt = now,
-    ).let { it.copy(queued = it.queued && it.progress < STARTED_MIN) }
     val replacesAnother = saved != null && !saved.sameVideoAs(playing)
+    // A queued episode stays queued until started, wherever it was opened from.
+    val wasQueued = playing.queued || (!replacesAnother && saved?.queued == true)
+    val item = playing.copy(positionMs = positionMs, durationMs = durationMs, updatedAt = now)
+        .let { it.copy(queued = wasQueued && it.progress < STARTED_MIN) }
     return item.takeUnless { replacesAnother && it.progress < STARTED_MIN }
 }
