@@ -117,6 +117,15 @@ class ResumeStoreTest {
     }
 
     @Test
+    fun queuedItemSurvivesANewStore() {
+        val queued = item(2, positionMs = 0).copy(durationMs = 0, queued = true)
+        store.upsert(item(1))
+        store.upsert(queued)
+
+        assertEquals(listOf(queued, item(1)), ResumeStore(cacheDir).inProgress())
+    }
+
+    @Test
     fun fileHoldsNoUrlOrPassword() {
         store.upsert(item(1))
         val stream = "http://host:8080/movie/user/password/2.mkv"
