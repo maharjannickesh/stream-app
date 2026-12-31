@@ -28,6 +28,10 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+        // Changes on every build, so the catalog-index snapshot is keyed to this exact build and a
+        // code change (e.g. to the matcher's key logic) rebuilds it, even when sideloading keeps
+        // versionCode at 1. See CatalogSnapshot.FORMAT_VERSION.
+        buildConfigField("long", "BUILD_TIME_MS", "${System.currentTimeMillis()}L")
         listOf("TMDB_KEY", "XTREAM_HOST", "XTREAM_USER", "XTREAM_PASS").forEach {
             buildConfigField("String", it, secret(it))
         }

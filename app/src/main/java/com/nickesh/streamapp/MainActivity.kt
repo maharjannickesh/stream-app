@@ -193,7 +193,9 @@ class MainActivity : ComponentActivity() {
             entries = { cat.entries() },
             snapshotFile = File(applicationContext.cacheDir, "provider_catalog.json.index"),
             stamp = { cat.stamp() },
-            appVersion = BuildConfig.VERSION_CODE,
+            // Keyed to this exact build (BUILD_TIME_MS moves every build), so a code change to the
+            // matcher rebuilds the snapshot even though sideloading keeps versionCode at 1.
+            appVersion = BuildConfig.VERSION_CODE * 31 + BuildConfig.BUILD_TIME_MS.hashCode(),
         )
     }
     private val titleSource by lazy {
