@@ -25,8 +25,10 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -69,6 +71,7 @@ import com.nickesh.streamapp.data.ResumeKind
 import com.nickesh.streamapp.data.ResumeStore
 import com.nickesh.streamapp.data.ServicesRepository
 import com.nickesh.streamapp.data.TitleSource
+import com.nickesh.streamapp.data.TitleSummary
 import com.nickesh.streamapp.data.TmdbClient
 import com.nickesh.streamapp.data.WatchlistState
 import com.nickesh.streamapp.data.WatchlistStore
@@ -116,6 +119,7 @@ import com.nickesh.streamapp.services.CategoryScreen
 import com.nickesh.streamapp.services.CategoryViewModel
 import com.nickesh.streamapp.services.GenreGridScreen
 import com.nickesh.streamapp.services.GenreViewModel
+import com.nickesh.streamapp.services.REFRESH_TOAST_MS
 import com.nickesh.streamapp.services.RefreshToast
 import com.nickesh.streamapp.services.RefreshToastView
 import com.nickesh.streamapp.services.SearchViewModel
@@ -138,6 +142,7 @@ import com.nickesh.streamapp.watchnext.WatchNextPublisher
 import com.nickesh.streamapp.watchnext.resumeItemFor
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -165,6 +170,8 @@ class MainActivity : ComponentActivity() {
         XtreamClient(http, config.xtreamHost, config.xtreamUser, config.xtreamPass)
     }
     private val nav: NavViewModel by viewModels()
+    private var openingSaved: Job? = null
+    private var savedNotice by mutableStateOf<String?>(null)
     private val screensaver = ScreensaverController(SystemClock::elapsedRealtime)
     private val resumeStore by lazy { ResumeStore(applicationContext.cacheDir) }
     // One of each: a store locks only against itself.
@@ -508,6 +515,12 @@ class MainActivity : ComponentActivity() {
                         onOpenTitle = open,
                         onPlay = playSlide,
                         onResume = { item -> playVod(resumeUrl(item), item.title, item, emptyList()) },
+                        onRemoveContinue = { key ->
+                            home.removeFromContinue(key)
+                            // Or the TV's own row would offer it until the app next starts.
+                            WatchNextPublisher(this@MainActivity).remove(key)
+                        },
+                        onOpenSaved = ::openSaved,
                         active = section,
                         onSelect = navigator::selectSection,
                         refreshed = refreshVm.refreshed,
@@ -631,11 +644,38 @@ class MainActivity : ComponentActivity() {
                     Modifier.align(Alignment.TopStart).padding(start = Tokens.SafeH, top = Tokens.SafeV),
                 )
             }
+            savedNotice?.let { notice ->
+                LaunchedEffect(notice) {
+                    delay(REFRESH_TOAST_MS)
+                    savedNotice = null
+                }
+                RefreshToastView(
+                    RefreshToast(notice, Tokens.Text),
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = Tokens.SafeV),
+                )
+            }
             // Just under the Settings gear.
             val corner =
                 Modifier.align(Alignment.TopEnd).padding(end = Tokens.SafeH, top = NavHeight)
             RefreshResult(corner)
             GateResult(corner)
+        }
+    }
+
+    /** A saved title has no copies with it, so they are looked up in the catalog as it is now. */
+    private fun openSaved(summary: TitleSummary) {
+        // A second OK while the catalog is still being indexed must not open the page twice.
+        if (openingSaved?.isActive == true) return
+        openingSaved = lifecycleScope.launch {
+            val index = catalogIndex
+            val sources = withContext(Dispatchers.IO) { orNull { index.matcher().match(summary) } }
+            // The user moved on while this was looking.
+            if (nav.navigator.stack.value.last() != Screen.Home) return@launch
+            when {
+                sources == null -> savedNotice = "Couldn't open it. Try again."
+                sources.isEmpty() -> savedNotice = "Not available on this provider"
+                else -> nav.navigator.push(Screen.Title(PlayableTitle(summary, sources)))
+            }
         }
     }
 

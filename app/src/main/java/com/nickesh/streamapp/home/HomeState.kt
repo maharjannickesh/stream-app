@@ -1,7 +1,7 @@
 package com.nickesh.streamapp.home
 
-/** [CONTINUE] is the Continue Watching row, [ROW] the Most Popular one. */
-enum class Zone { MENU, SLIDESHOW, CONTINUE, ROW }
+/** [CONTINUE] is the Continue Watching row, [WATCHLIST] My Watchlist, [ROW] Most Popular. */
+enum class Zone { MENU, SLIDESHOW, CONTINUE, WATCHLIST, ROW }
 
 data class HomeState(
     val slideCount: Int,
@@ -17,6 +17,8 @@ data class HomeState(
     val lastAdvanceMs: Long = 0,
     /** The system's animations are off, so the slideshow only moves when asked to. */
     val reduceMotion: Boolean = false,
+    /** A card's menu is up, so nothing dwells. */
+    val menuOpen: Boolean = false,
 )
 
 sealed interface HomeEvent {
@@ -24,6 +26,8 @@ sealed interface HomeEvent {
     data class Focus(val zone: Zone, val thumb: Int = 0, val nowMs: Long) : HomeEvent
     data class SlideStep(val delta: Int, val nowMs: Long) : HomeEvent
     object ClosePanel : HomeEvent
+    /** A card's menu opened or closed over the screen. */
+    data class MenuOpen(val open: Boolean) : HomeEvent
     /** Ticking starts again after a gap, so time spent away must not count. */
     data class Resume(val nowMs: Long) : HomeEvent
     /** The titles were replaced; [slide] and [thumb] are where the focus belongs in the new ones. */
@@ -62,6 +66,9 @@ fun reduce(s: HomeState, e: HomeEvent): HomeState = when (e) {
     is HomeEvent.SlideStep ->
         if (s.slideCount == 0) s
         else s.copy(slide = (s.slide + e.delta).mod(s.slideCount), lastAdvanceMs = e.nowMs)
+    // The dwell starts over once the menu has gone.
+    is HomeEvent.MenuOpen ->
+        s.copy(menuOpen = e.open, thumbFocusedAtMs = s.thumbFocusedAtMs.takeUnless { e.open })
     HomeEvent.ClosePanel ->
         s.copy(zone = Zone.ROW, panelOpen = false, thumbFocusedAtMs = null, dismissedThumb = s.thumb)
     // Coming back shows the clean grid: the poster left on does not dwell again until focus moves on.
@@ -83,7 +90,7 @@ val HomeState.dwellProgress: (nowMs: Long) -> Float
     }
 
 private fun HomeState.dwell(nowMs: Long): HomeState {
-    if (zone != Zone.ROW || panelOpen || popularCount == 0) return this
+    if (zone != Zone.ROW || panelOpen || menuOpen || popularCount == 0) return this
     val since = thumbFocusedAtMs
         ?: return if (dismissedThumb == thumb) this else copy(thumbFocusedAtMs = nowMs)
     return if (nowMs - since >= DWELL_MS) copy(panelOpen = true) else this

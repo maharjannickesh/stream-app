@@ -51,6 +51,8 @@ class CardMenuController {
     internal var request by mutableStateOf<CardMenuRequest?>(null)
         private set
 
+    val isShowing: Boolean get() = request != null
+
     /** Where focus goes once the menu has closed. */
     internal var returnFocus: FocusRequester? = null
 
