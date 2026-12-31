@@ -143,6 +143,7 @@ import com.nickesh.streamapp.ui.settings.shouldClearLiveSaves
 import com.nickesh.streamapp.ui.theme.Tokens
 import com.nickesh.streamapp.watchnext.WatchNextPublisher
 import com.nickesh.streamapp.watchnext.resumeItemFor
+import java.io.File
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -188,7 +189,12 @@ class MainActivity : ComponentActivity() {
     // account rather than once per screen: two builds at once thrash a low-memory TV into swap.
     private val catalogIndex by lazy {
         val cat = catalog
-        CatalogIndex { cat.entries() }
+        CatalogIndex(
+            entries = { cat.entries() },
+            snapshotFile = File(applicationContext.cacheDir, "provider_catalog.json.index"),
+            stamp = { cat.stamp() },
+            appVersion = BuildConfig.VERSION_CODE,
+        )
     }
     private val titleSource by lazy {
         // A local, so the retained view models hold the client and not the activity.

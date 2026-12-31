@@ -36,14 +36,22 @@ class ProviderCatalog(
 
     /** How long ago the cache was fetched, or null when there is no cache file. */
     suspend fun ageMs(): Long? = withContext(Dispatchers.IO) {
+        fetchedAt()?.let { now() - it }
+    }
+
+    /** The catalog's fetch time, the stamp a snapshot is tied to; null when there is no catalog file. */
+    suspend fun stamp(): Long? = withContext(Dispatchers.IO) { fetchedAt() }
+
+    private fun fetchedAt(): Long? {
+        if (!file.exists()) return null
         // From the sidecar: decoding the whole catalog for one number would cost too much memory.
-        val fetchedAt = try {
+        val recorded = try {
             ageFile.readText().toLongOrNull()
         } catch (_: IOException) {
             null
         }
         // A cache written before the sidecar existed is dated by the file itself.
-        if (file.exists()) now() - (fetchedAt ?: file.lastModified()) else null
+        return recorded ?: file.lastModified()
     }
 
     /** Fetches whatever the cache's age. A failure is thrown and leaves the cache as it was. */
@@ -109,6 +117,7 @@ class ProviderCatalog(
          */
         fun clear(cacheDir: File) = synchronized(diskLock) {
             clears++
+            // The prefix also covers CatalogIndex's snapshot, provider_catalog.json.index.
             cacheDir.listFiles().orEmpty()
                 .filter { it.name.startsWith(CACHE_FILE) }
                 .forEach { it.delete() }

@@ -1,5 +1,6 @@
 package com.nickesh.streamapp.data
 
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -11,12 +12,24 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CatalogIndexTest {
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private fun snapshot() = File(tmp.root, "provider_catalog.json.index")
+
+    private fun snapshotting(file: File, stamp: Long, entries: suspend () -> List<ProviderEntry>) =
+        CatalogIndex(entries, snapshotFile = file, stamp = { stamp }, appVersion = 5)
 
     private fun entry(id: Int) =
         ProviderEntry(id, Kind.MOVIE, "Entry $id", id, null, "mp4", null, null)
@@ -137,5 +150,101 @@ class CatalogIndexTest {
         assertSame(old, during)
         assertEquals(listOf(1), during.match(title(1)).map { it.id })
         assertEquals(listOf(2), index.matcher().match(title(2)).map { it.id })
+    }
+
+    @Test
+    fun `loads from the snapshot without reading entries`() = runTest {
+        val file = snapshot()
+        val saved = CatalogMatcher(listOf(entry(1)))
+        assertTrue(CatalogSnapshot.write(file, saved, 100, 5))
+
+        val loaded = snapshotting(file, 100) { error("entries must not be read") }.matcher()
+
+        assertEquals(saved.match(title(1)), loaded.match(title(1)))
+        assertEquals(listOf(1), loaded.match(title(1)).map { it.id })
+    }
+
+    @Test
+    fun `builds and writes a snapshot when there is none`() = runTest {
+        val file = snapshot()
+
+        snapshotting(file, 100) { listOf(entry(1)) }.matcher()
+        assertTrue(file.exists())
+        val second = snapshotting(file, 100) { error("entries must not be read") }.matcher()
+
+        assertEquals(listOf(1), second.match(title(1)).map { it.id })
+    }
+
+    @Test
+    fun `rebuilds and overwrites the snapshot when the stamp changed`() = runTest {
+        val file = snapshot()
+        assertTrue(CatalogSnapshot.write(file, CatalogMatcher(listOf(entry(1))), 100, 5))
+        var reads = 0
+
+        val matcher = snapshotting(file, 101) { reads++; listOf(entry(2)) }.matcher()
+
+        assertEquals(1, reads)
+        assertEquals(listOf(2), matcher.match(title(2)).map { it.id })
+        assertNotNull(CatalogSnapshot.read(file, 101, 5))
+        assertNull(CatalogSnapshot.read(file, 100, 5))
+    }
+
+    @Test
+    fun `the stamp is read after the entries, which may have just fetched them`() = runTest {
+        val file = snapshot()
+        var fetchedAt: Long? = null
+        val index = CatalogIndex(
+            entries = { fetchedAt = 100; listOf(entry(1)) },
+            snapshotFile = file,
+            stamp = { fetchedAt },
+            appVersion = 5,
+        )
+
+        index.matcher()
+
+        assertNotNull(CatalogSnapshot.read(file, 100, 5))
+    }
+
+    @Test
+    fun `rebuild writes a snapshot of the new entries`() = runTest {
+        val file = snapshot()
+
+        snapshotting(file, 100) { listOf(entry(1)) }.rebuild(listOf(entry(2)))
+        val loaded = snapshotting(file, 100) { error("entries must not be read") }.matcher()
+
+        assertEquals(listOf(2), loaded.match(title(2)).map { it.id })
+    }
+
+    @Test
+    fun `without a snapshot file the matcher is built from the entries`() = runTest {
+        var reads = 0
+        val index = CatalogIndex(
+            entries = { reads++; listOf(entry(1)) },
+            stamp = { error("no stamp is needed") },
+        )
+
+        assertEquals(listOf(1), index.matcher().match(title(1)).map { it.id })
+        assertEquals(1, reads)
+        assertTrue(tmp.root.list().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun `is ready once a matcher is kept`() = runTest {
+        val index = CatalogIndex { listOf(entry(1)) }
+        assertFalse(index.isReady())
+
+        index.matcher()
+
+        assertTrue(index.isReady())
+    }
+
+    @Test
+    fun `clearing the catalog deletes the index snapshot`() {
+        val file = snapshot()
+        file.writeText("x")
+
+        ProviderCatalog.clear(tmp.root)
+
+        assertFalse(file.exists())
     }
 }
