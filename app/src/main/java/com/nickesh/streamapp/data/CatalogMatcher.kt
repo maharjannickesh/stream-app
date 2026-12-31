@@ -60,12 +60,12 @@ fun byPreferredLanguage(sources: List<ProviderEntry>): List<ProviderEntry> =
  * provider gave no tmdbId are matched by name, and with the prefix kept if the cleaned name finds nothing,
  * since cleaning can take a leading title word ("It - ...") for a language prefix.
  */
-class CatalogMatcher(entries: List<ProviderEntry>) {
+class CatalogMatcher {
     private val byId: Map<Pair<Kind, Int?>, List<ProviderEntry>>
     private val byTitle: Map<Pair<Kind, String>, List<ProviderEntry>>
     private val byRawName: Map<Pair<Kind, String>, List<ProviderEntry>>
 
-    init {
+    constructor(entries: List<ProviderEntry>) {
         val (identified, unidentified) = entries.partition { it.tmdbId != null }
         byId = identified.groupBy { it.kind to it.tmdbId }
         val titles = HashMap<Pair<Kind, String>, MutableList<ProviderEntry>>()
@@ -82,6 +82,21 @@ class CatalogMatcher(entries: List<ProviderEntry>) {
         byTitle = titles
         byRawName = rawNames
     }
+
+    /** Takes indexes already built, as [CatalogSnapshot] reads them back. */
+    internal constructor(
+        byId: Map<Pair<Kind, Int?>, List<ProviderEntry>>,
+        byTitle: Map<Pair<Kind, String>, List<ProviderEntry>>,
+        byRawName: Map<Pair<Kind, String>, List<ProviderEntry>>,
+    ) {
+        this.byId = byId
+        this.byTitle = byTitle
+        this.byRawName = byRawName
+    }
+
+    internal val idIndex get() = byId
+    internal val titleIndex get() = byTitle
+    internal val rawNameIndex get() = byRawName
 
     fun match(t: TitleSummary): List<ProviderEntry> {
         val matches = byId[t.kind to t.tmdbId] ?: matchByName(t)
