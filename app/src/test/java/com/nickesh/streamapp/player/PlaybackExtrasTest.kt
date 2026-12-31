@@ -61,6 +61,23 @@ class PlaybackExtrasTest {
     }
 
     @Test
+    fun lastOfASeasonRollsIntoTheNextSeason() {
+        val copies = listOf(
+            copy(1, "HD") to mapOf(
+                1 to listOf(episode(101, 1, 1)),
+                2 to listOf(episode(201, 2, 1)),
+            ),
+        )
+
+        val next = nextEpisodeFrom(current, copies, url)!!
+
+        assertEquals(2, next.resume.season)
+        assertEquals(1, next.resume.episode)
+        assertEquals("Show · S2 E1", next.label)
+        assertEquals("u-201", next.url)
+    }
+
+    @Test
     fun lastEpisodeOfTheSeriesHasNoNext() {
         val copies = listOf(copy(1, "HD") to mapOf(1 to listOf(episode(101, 1, 1))))
 

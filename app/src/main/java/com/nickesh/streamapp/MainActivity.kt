@@ -344,7 +344,10 @@ class MainActivity : ComponentActivity() {
     private fun resumeUrl(item: ResumeItem) =
         xtream.resumeUrl(item.kind, item.streamId, item.container)
 
-    /** Only a play that can be resumed, and came without its copies, has them looked up. */
+    /**
+     * Only a play that can be resumed, and came without its copies, has its copies and next episode
+     * looked up.
+     */
     private fun extrasLoaderFor(
         resume: ResumeItem?,
         sources: List<PlayerSource>,
