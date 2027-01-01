@@ -73,6 +73,7 @@ import com.nickesh.streamapp.data.DONE
 import com.nickesh.streamapp.data.ResumeItem
 import com.nickesh.streamapp.data.ResumeStore
 import com.nickesh.streamapp.data.Subtitle
+import com.nickesh.streamapp.data.SubtitleCache
 import com.nickesh.streamapp.data.WyzieClient
 import com.nickesh.streamapp.data.progressToSave
 import com.nickesh.streamapp.data.startPosition
@@ -81,9 +82,11 @@ import com.nickesh.streamapp.ui.glass
 import com.nickesh.streamapp.ui.theme.Tokens
 import com.nickesh.streamapp.ui.tvFocusable
 import com.nickesh.streamapp.watchnext.WatchNextPublisher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 
 private const val TAG = "PlayerScreen"
@@ -110,6 +113,7 @@ fun PlayerScreen(
     label: String,
     resume: ResumeItem?,
     store: ResumeStore,
+    subtitleCache: SubtitleCache,
     onExit: () -> Unit,
     live: Boolean = false,
     /** The copies of what is playing, [url] among them. */
@@ -182,8 +186,11 @@ fun PlayerScreen(
             watchNext.publish(queued)
         }
     }
+    // A pick that outlives its player must not touch it.
+    var picking by remember(url) { mutableStateOf<Job?>(null) }
     DisposableEffect(player) {
         onDispose {
+            picking?.cancel()
             saveAndPublish()
             player.release()
         }
@@ -223,6 +230,8 @@ fun PlayerScreen(
     // The one added to the stream, kept while subtitles are off so it need not be reopened.
     var added by remember(url) { mutableStateOf<Subtitle?>(null) }
     var subtitlesOn by remember(url) { mutableStateOf(false) }
+    // Where the added one is read from: the cached file, or its own address.
+    var addedTrackUrl by remember(url) { mutableStateOf<String?>(null) }
     // Moves with each switch of source. The player is not rebuilt for it.
     var currentUrl by remember(url) { mutableStateOf(url) }
     var sourcesShown by remember { mutableStateOf(false) }
@@ -261,16 +270,25 @@ fun PlayerScreen(
         }
     }
     fun pick(subtitle: Subtitle?) {
+        pickerShown = false
+        // The latest choice wins over one still on its way.
+        picking?.cancel()
         if (subtitle == null || subtitle == added) {
             player.setSubtitlesEnabled(subtitle != null)
-        } else {
+            subtitlesOn = subtitle != null
+            return
+        }
+        // The picker is only reached with a title to file it under.
+        val item = subtitlesFor ?: return
+        picking = scope.launch {
+            val local = withContext(Dispatchers.IO) { subtitleCache.localUri(item.key, subtitle) }
             // Saved first: the length is unknown again until the stream has been reopened.
             save()
-            player.addSubtitle(currentUrl, subtitle)
+            player.addSubtitle(currentUrl, subtitle, local)
             added = subtitle
+            addedTrackUrl = local
+            subtitlesOn = true
         }
-        subtitlesOn = subtitle != null
-        pickerShown = false
     }
     fun switchTo(source: PlayerSource) {
         sourcesShown = false
@@ -280,7 +298,7 @@ fun PlayerScreen(
         val position = switchGuard.switching(player.currentPosition, player.duration)
         // One that is off is not carried over, so picking it again has to add it afresh.
         added = added.takeIf { subtitlesOn }
-        added?.let { player.addSubtitle(source.url, it, position) }
+        added?.let { player.addSubtitle(source.url, it, addedTrackUrl ?: it.url, position) }
             ?: player.switchStream(source.url, position)
         currentUrl = source.url
     }
@@ -567,10 +585,15 @@ private fun subtitleRenderers(context: Context) = object : DefaultRenderersFacto
     }
 }
 
-/** Reopens the stream at the same place with [subtitle] beside it, and shows it. */
+/** Reopens the stream at the same place with [subtitle], read from [trackUrl], and shows it. */
 @OptIn(UnstableApi::class)
-private fun Player.addSubtitle(url: String, subtitle: Subtitle, position: Long = currentPosition) {
-    val track = MediaItem.SubtitleConfiguration.Builder(subtitle.url.toUri())
+private fun Player.addSubtitle(
+    streamUrl: String,
+    subtitle: Subtitle,
+    trackUrl: String,
+    position: Long = currentPosition,
+) {
+    val track = MediaItem.SubtitleConfiguration.Builder(trackUrl.toUri())
         .setId(SUBTITLE_ID)
         .setMimeType(subtitleMimeType(subtitle.format, subtitle.url))
         .setLanguage(subtitle.language.ifEmpty { null })
@@ -578,7 +601,7 @@ private fun Player.addSubtitle(url: String, subtitle: Subtitle, position: Long =
         .build()
     setSubtitlesEnabled(true)
     setMediaItem(
-        MediaItem.Builder().setUri(url).setSubtitleConfigurations(listOf(track)).build(),
+        MediaItem.Builder().setUri(streamUrl).setSubtitleConfigurations(listOf(track)).build(),
         position,
     )
     prepare()

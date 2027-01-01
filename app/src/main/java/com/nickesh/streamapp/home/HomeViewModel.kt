@@ -52,6 +52,8 @@ class HomeViewModel(
     private val reduceMotion: () -> Boolean,
     private val now: () -> Long = SystemClock::elapsedRealtime,
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    /** Drops what was kept for a title taken out of Continue Watching. Called on [io]. */
+    private val purgeSubtitles: (String) -> Unit = {},
 ) : ViewModel() {
     private val _load = MutableStateFlow<HomeLoad>(HomeLoad.Loading)
     val load: StateFlow<HomeLoad> = _load.asStateFlow()
@@ -123,7 +125,10 @@ class HomeViewModel(
     /** Forgets how far into the title under [key] playback got. */
     fun removeFromContinue(key: String) {
         viewModelScope.launch {
-            withContext(io) { resumeStore.remove(key) }
+            withContext(io) {
+                resumeStore.remove(key)
+                purgeSubtitles(key)
+            }
             refreshResumeItems()
         }
     }

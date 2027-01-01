@@ -69,6 +69,7 @@ import com.nickesh.streamapp.data.Region
 import com.nickesh.streamapp.data.ResumeItem
 import com.nickesh.streamapp.data.ResumeKind
 import com.nickesh.streamapp.data.ResumeStore
+import com.nickesh.streamapp.data.SubtitleCache
 import com.nickesh.streamapp.data.ServicesRepository
 import com.nickesh.streamapp.data.TitleSource
 import com.nickesh.streamapp.data.TitleSummary
@@ -151,6 +152,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import okhttp3.Request
 
 private const val DESIGN_WIDTH = 1920f
 // Twelve rows of a live grid.
@@ -178,6 +180,20 @@ class MainActivity : ComponentActivity() {
     private var savedNotice by mutableStateOf<String?>(null)
     private val screensaver = ScreensaverController(SystemClock::elapsedRealtime)
     private val resumeStore by lazy { ResumeStore(applicationContext.cacheDir) }
+    private val subtitleCache by lazy {
+        // A local, as the home view model holds this cache and must not hold the activity.
+        val client = http
+        SubtitleCache(
+            File(applicationContext.cacheDir, "subs"),
+            fetch = { url ->
+                runCatching {
+                    client.newCall(Request.Builder().url(url).build()).execute().use {
+                        if (it.isSuccessful) it.body?.bytes() else null
+                    }
+                }.getOrNull()
+            },
+        )
+    }
     // One of each: a store locks only against itself.
     private val favoritesStore by lazy { FavoritesStore(applicationContext.cacheDir) }
     private val recentsStore by lazy { RecentsStore(applicationContext.cacheDir) }
@@ -227,6 +243,7 @@ class MainActivity : ComponentActivity() {
                 val repository = HomeRepository(tmdb, catalogIndex)
                 // Not the activity's: the view model outlives it.
                 val resolver = applicationContext.contentResolver
+                val subtitles = subtitleCache
                 HomeViewModel(
                     repository::load,
                     tmdb::details,
@@ -239,6 +256,7 @@ class MainActivity : ComponentActivity() {
                             1f,
                         ) == 0f
                     },
+                    purgeSubtitles = subtitles::purge,
                 )
             }
         }
@@ -271,6 +289,7 @@ class MainActivity : ComponentActivity() {
         setContent { DesignCanvas { Root() } }
         // Also after an account change, which recreates this and may have cleared what was saved.
         WatchNextPublisher(this).sync(resumeStore::inProgress)
+        lifecycleScope.launch(Dispatchers.IO) { subtitleCache.sweep() }
         // Not on a restore or a return from Recents, which hand over a link already followed.
         val fromRecents = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         if (savedInstanceState == null && !fromRecents) openResumeLink(intent)
@@ -644,6 +663,7 @@ class MainActivity : ComponentActivity() {
                             top.label,
                             top.resume,
                             resumeStore,
+                            subtitleCache,
                             onExit = back,
                             live = top.live,
                             sources = top.sources,
