@@ -77,10 +77,14 @@ class SearchViewModel(
         if (text.isNotBlank()) fetch(debounceMs)
     }
 
-    /** Remembers the current search, if it found anything. */
+    /**
+     * Remembers the current search, if it found anything. Not a single letter, and nothing while
+     * adult titles are showing.
+     */
     fun commit() {
+        if (AdultGate.unlocked.value) return
         val current = _state.value
-        if (current.query.isBlank() || current.results.isEmpty()) return
+        if (current.query.trim().length < 2 || current.results.isEmpty()) return
         changeRecents { add(kind, current.query) }
     }
 

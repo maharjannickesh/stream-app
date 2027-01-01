@@ -93,7 +93,7 @@ class RecentSearchStoreTest {
                 )
                 val vm = SearchViewModel(
                     Kind.MOVIE,
-                    { _, query, _ -> (if (query == "dune") listOf(found) else emptyList()) to false },
+                    { _, query, _ -> (if (query == "zzzz") emptyList() else listOf(found)) to false },
                     recents = store,
                 )
                 assertEquals(listOf("heat"), vm.recent.value)
@@ -102,6 +102,19 @@ class RecentSearchStoreTest {
                 advanceUntilIdle()
                 vm.commit()
                 assertEquals(listOf("heat"), vm.recent.value)
+
+                // One letter is a search on the way to another.
+                vm.onQuery(" d ")
+                advanceUntilIdle()
+                vm.commit()
+                assertEquals(listOf("heat"), vm.recent.value)
+
+                AdultGate.reveal()
+                vm.onQuery("hidden")
+                advanceUntilIdle()
+                vm.commit()
+                assertEquals(listOf("heat"), vm.recent.value)
+                AdultGate.hide()
 
                 vm.onQuery(" dune ")
                 advanceUntilIdle()
@@ -115,6 +128,7 @@ class RecentSearchStoreTest {
                 assertEquals(emptyList<String>(), store.recent(Kind.MOVIE))
             }
         } finally {
+            AdultGate.hide()
             Dispatchers.resetMain()
         }
     }

@@ -450,6 +450,7 @@ class MainActivity : ComponentActivity() {
             recentsStore.clear()
             // Directly: recreate() would cancel a write still queued.
             watchlistStore.clear()
+            Kind.entries.forEach(recentSearchStore::clear)
         }
         recreate()
     }
