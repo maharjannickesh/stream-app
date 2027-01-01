@@ -100,6 +100,7 @@ fun CategoryScreen(
 ) {
     val load by vm.state.collectAsStateWithLifecycle()
     val searchState by searchVm.state.collectAsStateWithLifecycle()
+    val recentSearches by searchVm.recent.collectAsStateWithLifecycle()
     // Set once a key is pressed here, after which content arriving must not move focus.
     val userMoved = remember { booleanArrayOf(false) }
     // The row focus was on, as its key. Saved, so coming back from a title restores focus.
@@ -135,6 +136,7 @@ fun CategoryScreen(
         searchActive = false
         inGrid = false
         returningFromSearch = true
+        searchVm.commit()
         // Fresh next time it is opened.
         searchVm.onQuery("")
         scope.launch {
@@ -260,7 +262,15 @@ fun CategoryScreen(
                     onInGrid = { inGrid = true },
                     onLoadMore = searchVm::loadMore,
                     onRetry = searchVm::retry,
-                    onOpenTitle = onOpenTitle,
+                    onOpenTitle = {
+                        searchVm.commit()
+                        onOpenTitle(it)
+                    },
+                    // Not while closing, when the blanked query would flash them on the way out.
+                    recent = if (searchActive) recentSearches else emptyList(),
+                    onRunRecent = searchVm::onQuery,
+                    onRemoveRecent = searchVm::removeRecent,
+                    onClearRecents = searchVm::clearRecents,
                 )
             }
         }

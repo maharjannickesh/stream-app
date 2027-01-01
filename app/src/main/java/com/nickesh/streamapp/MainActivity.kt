@@ -64,6 +64,7 @@ import com.nickesh.streamapp.data.LiveCatalog
 import com.nickesh.streamapp.data.LiveRepository
 import com.nickesh.streamapp.data.PlayableTitle
 import com.nickesh.streamapp.data.ProviderCatalog
+import com.nickesh.streamapp.data.RecentSearchStore
 import com.nickesh.streamapp.data.RecentsStore
 import com.nickesh.streamapp.data.Region
 import com.nickesh.streamapp.data.ResumeItem
@@ -202,6 +203,10 @@ class MainActivity : ComponentActivity() {
     // In files, not the cache: it is picked by hand and nothing could fetch it again.
     private val watchlistStore by lazy { WatchlistStore(applicationContext.filesDir) }
     private val watchlist by lazy { WatchlistState(watchlistStore, lifecycleScope) }
+    // With the files, not the cache, so clearing the cache keeps them.
+    private val recentSearchStore by lazy {
+        RecentSearchStore(File(applicationContext.filesDir, "recent_searches.json"))
+    }
     private val catalog by lazy { ProviderCatalog(xtream, applicationContext.cacheDir) }
     // One index shared by Home and the browse sections, so the catalog is read and indexed once per
     // account rather than once per screen: two builds at once thrash a low-memory TV into swap.
@@ -847,7 +852,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun searchViewModel(kind: Kind): SearchViewModel =
         viewModel(key = "search-$kind") {
-            SearchViewModel(kind, search = services::search)
+            SearchViewModel(kind, search = services::search, recents = recentSearchStore)
         }
 }
 

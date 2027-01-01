@@ -7,6 +7,7 @@ import com.nickesh.streamapp.data.AdultGate
 import com.nickesh.streamapp.data.GATE_CONFIRMATION
 import com.nickesh.streamapp.data.Kind
 import com.nickesh.streamapp.data.PlayableTitle
+import com.nickesh.streamapp.data.RecentSearchStore
 import com.nickesh.streamapp.home.key
 import java.util.logging.Logger
 import kotlin.coroutines.cancellation.CancellationException
@@ -39,6 +40,7 @@ class SearchViewModel(
     private val kind: Kind,
     private val search: suspend (Kind, String, Int) -> Pair<List<PlayableTitle>, Boolean>,
     private val debounceMs: Long = 300L,
+    private val recents: RecentSearchStore? = null,
 ) : ViewModel() {
     private val _state = MutableStateFlow(SearchState())
     val state: StateFlow<SearchState> = _state.asStateFlow()
@@ -46,6 +48,10 @@ class SearchViewModel(
     private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 1)
     /** Words for the screen to show once, in passing. */
     val notices: SharedFlow<String> = _notices.asSharedFlow()
+
+    private val _recent = MutableStateFlow(recents?.recent(kind).orEmpty())
+    /** Earlier searches of this kind, most recent first. */
+    val recent: StateFlow<List<String>> = _recent.asStateFlow()
 
     private var nextPage = 1
     private var job: Job? = null
@@ -69,6 +75,23 @@ class SearchViewModel(
         // Loading from the first keystroke, so the wait does not read as "no results".
         _state.value = SearchState(query = text, loading = text.isNotBlank())
         if (text.isNotBlank()) fetch(debounceMs)
+    }
+
+    /** Remembers the current search, if it found anything. */
+    fun commit() {
+        val current = _state.value
+        if (current.query.isBlank() || current.results.isEmpty()) return
+        changeRecents { add(kind, current.query) }
+    }
+
+    fun removeRecent(q: String) = changeRecents { remove(kind, q) }
+
+    fun clearRecents() = changeRecents { clear(kind) }
+
+    private fun changeRecents(change: RecentSearchStore.() -> Unit) {
+        val store = recents ?: return
+        store.change()
+        _recent.value = store.recent(kind)
     }
 
     /** Appends the next titles. */

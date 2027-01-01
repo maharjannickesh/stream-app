@@ -17,6 +17,8 @@ import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -27,6 +29,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -70,6 +73,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -78,6 +82,7 @@ import com.nickesh.streamapp.data.PlayableTitle
 import com.nickesh.streamapp.ui.PillButton
 import com.nickesh.streamapp.ui.glass
 import com.nickesh.streamapp.ui.onDpad
+import com.nickesh.streamapp.ui.ringedPill
 import com.nickesh.streamapp.ui.theme.Tokens
 import com.nickesh.streamapp.ui.tvFocusable
 import kotlin.math.roundToInt
@@ -93,6 +98,9 @@ private val CardGap = 24.dp
 
 // Space around the cards so the focus glow is not cut off flat by the grid's bounds.
 private val GlowRoom = 16.dp
+
+private const val MAX_RECENT_CHIPS = 5
+private val ChipTextMax = 260.dp
 
 private val FieldShape = RoundedCornerShape(Tokens.ButtonRadius)
 
@@ -425,6 +433,10 @@ fun SearchResults(
     onLoadMore: () -> Unit,
     onRetry: () -> Unit,
     onOpenTitle: (PlayableTitle) -> Unit,
+    recent: List<String>,
+    onRunRecent: (String) -> Unit,
+    onRemoveRecent: (String) -> Unit,
+    onClearRecents: () -> Unit,
 ) {
     val retryFocus = remember { FocusRequester() }
     // Saved, so coming back from a title restores focus.
@@ -458,7 +470,21 @@ fun SearchResults(
                     }
                 }
             }
-            state.query.isBlank() -> Message("Type a title to search.")
+            state.query.isBlank() ->
+                if (recent.isNotEmpty()) {
+                    RecentSearches(
+                        recent,
+                        fieldFocus = fieldFocus,
+                        onEnter = onEnter,
+                        onRun = onRunRecent,
+                        onRemove = onRemoveRecent,
+                        onClear = onClearRecents,
+                    )
+                } else {
+                    // Nothing below the bar to enter, and no chip left behind to aim at.
+                    SideEffect { onEnter {} }
+                    Message("Type a title to search.")
+                }
             state.loading -> Message("Searching…")
             else -> Message("No results")
         }
@@ -590,6 +616,108 @@ private fun Results(
                 }
             }
         }
+    }
+}
+
+/**
+ * The earlier searches, each with a ✕ to forget it, and Clear all under them. Left and Right walk
+ * the chips and their ✕ in order, across any wrap; Up returns to the field, Down goes to Clear all.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RecentSearches(
+    recent: List<String>,
+    fieldFocus: FocusRequester,
+    onEnter: (() -> Unit) -> Unit,
+    onRun: (String) -> Unit,
+    onRemove: (String) -> Unit,
+    onClear: () -> Unit,
+) {
+    val shown = recent.take(MAX_RECENT_CHIPS)
+    // A chip and then its ✕, for each search.
+    val stops = remember { List(MAX_RECENT_CHIPS * 2) { FocusRequester() } }
+    val clearAll = remember { FocusRequester() }
+
+    SideEffect { onEnter { stops[0].requestFocus() } }
+
+    fun stop(index: Int) = Modifier
+        .focusRequester(stops[index])
+        .onDpad { key ->
+            when (key) {
+                Key.DirectionUp -> fieldFocus.requestFocus()
+                Key.DirectionDown -> clearAll.requestFocus()
+                Key.DirectionLeft -> if (index > 0) stops[index - 1].requestFocus()
+                Key.DirectionRight ->
+                    if (index < shown.size * 2 - 1) stops[index + 1].requestFocus()
+                else -> return@onDpad false
+            }
+            true
+        }
+
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = Tokens.SafeH, vertical = GlowRoom),
+        verticalArrangement = Arrangement.spacedBy(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("Recent searches", color = Tokens.TextSecondary, fontSize = 30.sp)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(CardGap, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            shown.forEachIndexed { i, query ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RecentChip(query, stop(i * 2)) {
+                        // The chips are about to go, and would take focus with them.
+                        fieldFocus.requestFocus()
+                        onRun(query)
+                    }
+                    RecentChip("✕", stop(i * 2 + 1)) {
+                        // Moved first, to a chip that stays: the next one slides into this place,
+                        // and the last one has only the one before it. A second OK removes nothing.
+                        if (shown.size == 1) {
+                            fieldFocus.requestFocus()
+                        } else {
+                            stops[minOf(i, shown.size - 2) * 2].requestFocus()
+                        }
+                        onRemove(query)
+                    }
+                }
+            }
+        }
+        PillButton(
+            "Clear all",
+            Modifier
+                .focusRequester(clearAll)
+                .onDpad { key ->
+                    if (key == Key.DirectionUp) stops[0].requestFocus()
+                    key == Key.DirectionUp || key == Key.DirectionDown ||
+                        key == Key.DirectionLeft || key == Key.DirectionRight
+                },
+            onClick = {
+                fieldFocus.requestFocus()
+                onClear()
+            },
+        )
+    }
+}
+
+/** A [PillButton] in look, but a long search is cut short so the chips stay compact. */
+@Composable
+private fun RecentChip(label: String, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier
+            .ringedPill(primary = false, onClick = onClick)
+            .padding(horizontal = 24.dp, vertical = 12.dp),
+    ) {
+        Text(
+            label,
+            Modifier.widthIn(max = ChipTextMax),
+            color = Tokens.Text,
+            fontSize = 26.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
