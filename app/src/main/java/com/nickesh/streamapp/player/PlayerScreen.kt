@@ -380,7 +380,9 @@ private class OkPausesPlayerView(context: Context) : PlayerView(context) {
         val player = player ?: return super.dispatchKeyEvent(event)
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
             taken = KeyEvent.KEYCODE_UNKNOWN
-            if (togglesPlayOnOk(event.keyCode, isControllerFullyVisible)) {
+            // Ended or failed, there is nothing to pause: the key brings up the controls.
+            val active = player.playbackState != Player.STATE_IDLE && player.playbackState != Player.STATE_ENDED
+            if (active && togglesPlayOnOk(event.keyCode, isControllerFullyVisible)) {
                 taken = event.keyCode
                 player.playWhenReady = !player.playWhenReady
             }
