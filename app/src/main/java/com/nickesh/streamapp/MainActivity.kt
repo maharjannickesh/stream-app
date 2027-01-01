@@ -145,6 +145,7 @@ import com.nickesh.streamapp.ui.theme.Tokens
 import com.nickesh.streamapp.watchnext.WatchNextPublisher
 import com.nickesh.streamapp.watchnext.resumeItemFor
 import java.io.File
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -182,7 +183,8 @@ class MainActivity : ComponentActivity() {
     private val resumeStore by lazy { ResumeStore(applicationContext.cacheDir) }
     private val subtitleCache by lazy {
         // A local, as the home view model holds this cache and must not hold the activity.
-        val client = http
+        // A limit on the whole download, so a trickling server cannot stall the pick.
+        val client = http.newBuilder().callTimeout(10, TimeUnit.SECONDS).build()
         SubtitleCache(
             File(applicationContext.cacheDir, "subs"),
             fetch = { url ->

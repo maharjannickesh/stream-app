@@ -281,7 +281,9 @@ fun PlayerScreen(
         // The picker is only reached with a title to file it under.
         val item = subtitlesFor ?: return
         picking = scope.launch {
-            val local = withContext(Dispatchers.IO) { subtitleCache.localUri(item.key, subtitle) }
+            val local = withContext(Dispatchers.IO) {
+                subtitleCache.localUri(item.key, subtitle, item.season, item.episode)
+            }
             // Saved first: the length is unknown again until the stream has been reopened.
             save()
             player.addSubtitle(currentUrl, subtitle, local)

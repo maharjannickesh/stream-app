@@ -5,6 +5,7 @@ import java.security.MessageDigest
 import kotlin.coroutines.cancellation.CancellationException
 
 private const val WEEK_MS = 7L * 24 * 60 * 60 * 1000
+private val BOM = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
 
 /**
  * The subtitle files picked during playback, one directory for each resume key. Both names are
@@ -19,9 +20,9 @@ class SubtitleCache(
      * A file: address of [subtitle], downloaded first if need be. Its own address when that
      * cannot be done.
      */
-    suspend fun localUri(key: String, subtitle: Subtitle): String = try {
-        val file = fileFor(key, subtitle)
-        if (file.isFile || download(subtitle.url, file)) {
+    suspend fun localUri(key: String, subtitle: Subtitle, season: Int?, episode: Int?): String = try {
+        val file = fileFor(key, subtitle, season, episode)
+        if (isFresh(file) || download(subtitle.url, file)) {
             "file://" + file.absoluteFile.toURI().rawPath
         } else {
             subtitle.url
@@ -39,7 +40,7 @@ class SubtitleCache(
 
     /** Deletes what was downloaded longer ago than the time to live. */
     fun sweep() {
-        val oldest = System.currentTimeMillis() - ttlMs
+        val oldest = oldestKept()
         root.listFiles()?.forEach { title ->
             title.listFiles()?.forEach { if (it.lastModified() < oldest) it.delete() }
             // Goes only if that emptied it.
@@ -47,14 +48,19 @@ class SubtitleCache(
         }
     }
 
-    // The url is what tells apart the episodes of a series, which share a key.
-    private fun fileFor(key: String, subtitle: Subtitle) = File(
+    private fun oldestKept() = System.currentTimeMillis() - ttlMs
+
+    private fun isFresh(file: File) = file.isFile && file.lastModified() >= oldestKept()
+
+    // Not the url, which can change between searches. Episodes of a series share a key.
+    private fun fileFor(key: String, subtitle: Subtitle, season: Int?, episode: Int?) = File(
         File(root, hash(key)),
-        hash("${subtitle.language}|${subtitle.format}|${subtitle.url}") + ".sub",
+        hash("$season|$episode|${subtitle.language}|${subtitle.display}|${subtitle.format}") +
+            ".sub",
     )
 
     private suspend fun download(url: String, file: File): Boolean {
-        val bytes = fetch(url)?.takeIf { it.isNotEmpty() } ?: return false
+        val bytes = fetch(url)?.takeIf(::looksLikeSubtitle) ?: return false
         val directory = file.parentFile ?: return false
         directory.mkdirs()
         val temp = File.createTempFile("sub", ".tmp", directory)
@@ -65,6 +71,14 @@ class SubtitleCache(
         } finally {
             temp.delete()
         }
+    }
+
+    /** False for nothing at all, and for the HTML or XML of an error page sent as a success. */
+    private fun looksLikeSubtitle(bytes: ByteArray): Boolean {
+        val marked = bytes.size >= BOM.size && BOM.indices.all { bytes[it] == BOM[it] }
+        val first = bytes.drop(if (marked) BOM.size else 0)
+            .firstOrNull { !it.toInt().toChar().isWhitespace() }
+        return first != null && first != '<'.code.toByte()
     }
 
     private fun hash(text: String): String = MessageDigest.getInstance("SHA-256")

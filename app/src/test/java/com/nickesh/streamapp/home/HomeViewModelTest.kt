@@ -42,6 +42,7 @@ class HomeViewModelTest {
 
     /** The cache asks the time once per write, and on a read only when there is a file. */
     private var cacheClockReads = 0
+    private val purged = mutableListOf<String>()
 
     @Before
     fun setUp() = Dispatchers.setMain(dispatcher)
@@ -78,6 +79,7 @@ class HomeViewModelTest {
         reduceMotion = reduceMotion,
         now = { clock },
         io = dispatcher,
+        purgeSubtitles = { purged += it },
     )
 
     private fun TestScope.loadsOf(vm: HomeViewModel): List<HomeLoad> {
@@ -121,6 +123,17 @@ class HomeViewModelTest {
 
         assertEquals(listOf(movie(1)), vm.resumeItems.value)
         assertEquals(listOf(movie(1)), store.inProgress())
+    }
+
+    @Test
+    fun removeFromContinue_purgesTheSubtitlesOfThatTitleOnly() = runTest(dispatcher) {
+        val vm = viewModel(cache())
+        runCurrent()
+
+        vm.removeFromContinue("movie-2")
+        runCurrent()
+
+        assertEquals(listOf("movie-2"), purged)
     }
 
     @Test

@@ -26,6 +26,13 @@ class SubtitleCacheTest {
         format: String = "vtt",
     ) = Subtitle(url, lang, lang, format)
 
+    private suspend fun SubtitleCache.uri(
+        key: String,
+        subtitle: Subtitle,
+        season: Int? = null,
+        episode: Int? = null,
+    ) = localUri(key, subtitle, season, episode)
+
     private fun fileAt(uri: String) = File(URI(uri).path)
 
     private fun cachedFiles() = folder.root.walk().filter { it.isFile }.toList()
@@ -34,8 +41,8 @@ class SubtitleCacheTest {
     fun aMissDownloadsAndAHitDoesNot() = runBlocking {
         val cache = cache()
 
-        val first = cache.localUri("movie-1", sub())
-        val second = cache.localUri("movie-1", sub())
+        val first = cache.uri("movie-1", sub())
+        val second = cache.uri("movie-1", sub())
 
         assertTrue(first.startsWith("file://"))
         assertEquals(first, second)
@@ -45,8 +52,8 @@ class SubtitleCacheTest {
 
     @Test
     fun aHitOutlivesTheInstance() = runBlocking {
-        cache().localUri("movie-1", sub())
-        cache().localUri("movie-1", sub())
+        cache().uri("movie-1", sub())
+        cache().uri("movie-1", sub())
 
         assertEquals(1, calls)
     }
@@ -55,11 +62,79 @@ class SubtitleCacheTest {
     fun episodesOfOneSeriesDoNotShareASubtitle() = runBlocking {
         val cache = cache()
 
-        val one = cache.localUri("series-1", sub(url = "https://subs.example/e1"))
-        val two = cache.localUri("series-1", sub(url = "https://subs.example/e2"))
+        val one = cache.uri("series-1", sub(), season = 1, episode = 1)
+        val two = cache.uri("series-1", sub(), season = 1, episode = 2)
+        val three = cache.uri("series-1", sub(), season = 2, episode = 1)
 
-        assertEquals("WEBVTT https://subs.example/e2", fileAt(two).readText())
-        assertFalse(one == two)
+        assertEquals(3, setOf(one, two, three).size)
+        assertEquals(3, calls)
+    }
+
+    @Test
+    fun aNewAddressForTheSameSubtitleStillHits() = runBlocking {
+        val cache = cache()
+
+        val first = cache.uri("movie-1", sub(url = "https://subs.example/a?sig=1"))
+        val second = cache.uri("movie-1", sub(url = "https://subs.example/b?sig=2"))
+
+        assertEquals(first, second)
+        assertEquals(1, calls)
+    }
+
+    @Test
+    fun anotherDisplayNameIsAnotherSubtitle() = runBlocking {
+        val cache = cache()
+
+        cache.uri("movie-1", sub())
+        cache.uri("movie-1", sub().copy(display = "English (SDH)"))
+
+        assertEquals(2, calls)
+    }
+
+    @Test
+    fun anOverAgeFileIsFetchedAgain() = runBlocking {
+        val cache = cache(ttlMs = 60_000)
+        val file = fileAt(cache.uri("movie-1", sub()))
+        assertTrue(file.setLastModified(System.currentTimeMillis() - 120_000))
+
+        assertEquals(file, fileAt(cache.uri("movie-1", sub())))
+        assertEquals(2, calls)
+        cache.uri("movie-1", sub())
+        assertEquals(2, calls)
+    }
+
+    @Test
+    fun anOverAgeFileThatCannotBeFetchedIsNotUsed() = runBlocking {
+        val file = fileAt(cache().uri("movie-1", sub()))
+        assertTrue(file.setLastModified(System.currentTimeMillis() - 120_000))
+
+        val offline = SubtitleCache(folder.root, fetch = { null }, ttlMs = 60_000)
+
+        assertEquals(sub().url, offline.uri("movie-1", sub()))
+    }
+
+    @Test
+    fun anErrorPageIsNotCached() = runBlocking {
+        val bom = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
+        for (body in listOf(
+            "<!DOCTYPE html>".toByteArray(),
+            " \r\n\t<?xml version=\"1.0\"?><Error/>".toByteArray(),
+            bom + "\n<html>".toByteArray(),
+            "  \n".toByteArray(),
+        )) {
+            assertEquals(sub().url, SubtitleCache(folder.root, { body }).uri("movie-1", sub()))
+        }
+        assertEquals(emptyList<File>(), cachedFiles())
+    }
+
+    @Test
+    fun aSubtitleWithAByteOrderMarkOrTagsInsideIsCached() = runBlocking {
+        val body = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) +
+            "1\n00:00:01,000 --> 00:00:02,000\n<i>Hi</i>".toByteArray()
+
+        val uri = SubtitleCache(folder.root, { body }).uri("movie-1", sub())
+
+        assertTrue(uri.startsWith("file://"))
     }
 
     @Test
@@ -70,7 +145,7 @@ class SubtitleCacheTest {
             { ByteArray(0) },
             { throw IOException() },
         )) {
-            assertEquals(remote.url, SubtitleCache(folder.root, fetch).localUri("movie-1", remote))
+            assertEquals(remote.url, SubtitleCache(folder.root, fetch).uri("movie-1", remote))
         }
         assertEquals(emptyList<File>(), cachedFiles())
     }
@@ -79,7 +154,7 @@ class SubtitleCacheTest {
     fun cancellationIsNotSwallowed() {
         runBlocking {
             SubtitleCache(folder.root, fetch = { throw CancellationException() })
-                .localUri("movie-1", sub())
+                .uri("movie-1", sub())
         }
     }
 
@@ -88,30 +163,30 @@ class SubtitleCacheTest {
         // A file where the directory should go.
         val root = folder.newFile("subs")
 
-        assertEquals(sub().url, cache(root).localUri("movie-1", sub()))
+        assertEquals(sub().url, cache(root).uri("movie-1", sub()))
     }
 
     @Test
     fun purgeRemovesOnlyThatTitle() = runBlocking {
         val cache = cache()
-        cache.localUri("movie-1", sub("en"))
-        cache.localUri("movie-1", sub("fr"))
-        cache.localUri("movie-2", sub("en"))
+        cache.uri("movie-1", sub("en"))
+        cache.uri("movie-1", sub("fr"))
+        cache.uri("movie-2", sub("en"))
 
         cache.purge("movie-1")
 
         assertEquals(1, cachedFiles().size)
-        cache.localUri("movie-2", sub("en"))
+        cache.uri("movie-2", sub("en"))
         assertEquals(3, calls)
-        cache.localUri("movie-1", sub("en"))
+        cache.uri("movie-1", sub("en"))
         assertEquals(4, calls)
     }
 
     @Test
     fun sweepRemovesOnlyWhatIsOlderThanTheTtl() = runBlocking {
         val cache = cache(ttlMs = 60_000)
-        val old = fileAt(cache.localUri("movie-1", sub()))
-        val fresh = fileAt(cache.localUri("movie-2", sub()))
+        val old = fileAt(cache.uri("movie-1", sub()))
+        val fresh = fileAt(cache.uri("movie-2", sub()))
         assertTrue(old.setLastModified(System.currentTimeMillis() - 120_000))
 
         cache.sweep()
@@ -130,7 +205,7 @@ class SubtitleCacheTest {
 
     @Test
     fun namesOnDiskSayNothingAboutWhatWasAsked() = runBlocking {
-        cache().localUri("movie-1", sub())
+        cache().uri("movie-1", sub())
 
         val path = cachedFiles().single().relativeTo(folder.root).path
         assertTrue(path.matches(Regex("[0-9a-f]{64}/[0-9a-f]{64}\\.sub")))
