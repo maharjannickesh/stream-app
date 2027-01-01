@@ -1,5 +1,6 @@
 package com.nickesh.streamapp.player
 
+import android.view.KeyEvent
 import com.nickesh.streamapp.data.Kind
 import com.nickesh.streamapp.data.ProviderEntry
 import com.nickesh.streamapp.data.ProviderEpisode
@@ -153,5 +154,14 @@ class PlaybackExtrasTest {
         // Media3's "unknown" length.
         assertFalse(shouldShowNextButton(false, Long.MIN_VALUE + 1, 0, true))
         assertFalse(shouldShowNextButton(false, 3_600_000, 3_590_000, false))
+    }
+
+    @Test
+    fun okTogglesPlayOnlyWhileTheControlsAreHidden() {
+        assertTrue(togglesPlayOnOk(KeyEvent.KEYCODE_DPAD_CENTER, controlsShown = false))
+        assertTrue(togglesPlayOnOk(KeyEvent.KEYCODE_ENTER, controlsShown = false))
+        assertTrue(togglesPlayOnOk(KeyEvent.KEYCODE_NUMPAD_ENTER, controlsShown = false))
+        assertFalse(togglesPlayOnOk(KeyEvent.KEYCODE_DPAD_CENTER, controlsShown = true))
+        assertFalse(togglesPlayOnOk(KeyEvent.KEYCODE_DPAD_DOWN, controlsShown = false))
     }
 }

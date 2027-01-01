@@ -2,6 +2,7 @@ package com.nickesh.streamapp.player
 
 import android.content.Context
 import android.os.Looper
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageButton
@@ -293,7 +294,7 @@ fun PlayerScreen(
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
             factory = {
-                PlayerView(it).apply {
+                OkPausesPlayerView(it).apply {
                     keepScreenOnWhilePlaying(player)
                     setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                     setErrorMessageProvider { error ->
@@ -365,6 +366,26 @@ fun PlayerScreen(
                 modifier = Modifier.align(Alignment.CenterEnd),
             )
         }
+    }
+}
+
+/** A [PlayerView] where OK on the bare picture pauses or resumes, not just brings up the controls. */
+@OptIn(UnstableApi::class)
+private class OkPausesPlayerView(context: Context) : PlayerView(context) {
+    // The key whose press toggled: its repeats and release must not reach the controls.
+    private var taken = KeyEvent.KEYCODE_UNKNOWN
+
+    // Not a key listener: with the controls hidden, PlayerView keeps OK before any listener is asked.
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val player = player ?: return super.dispatchKeyEvent(event)
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            taken = KeyEvent.KEYCODE_UNKNOWN
+            if (togglesPlayOnOk(event.keyCode, isControllerFullyVisible)) {
+                taken = event.keyCode
+                player.playWhenReady = !player.playWhenReady
+            }
+        }
+        return event.keyCode == taken || super.dispatchKeyEvent(event)
     }
 }
 

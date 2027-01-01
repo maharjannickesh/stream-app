@@ -1,5 +1,6 @@
 package com.nickesh.streamapp.player
 
+import android.view.KeyEvent
 import com.nickesh.streamapp.data.ProviderEntry
 import com.nickesh.streamapp.data.ProviderEpisode
 import com.nickesh.streamapp.data.ResumeItem
@@ -61,3 +62,9 @@ const val NEXT_WINDOW_MS = 30_000L
 /** Whether to offer "Play next episode": a seekable stream with a next episode, near its end. */
 fun shouldShowNextButton(live: Boolean, durationMs: Long, positionMs: Long, hasNext: Boolean): Boolean =
     !live && hasNext && durationMs > 0 && durationMs - positionMs <= NEXT_WINDOW_MS
+
+/** Whether this press pauses or resumes: OK on the bare picture. With the controls up, OK is theirs. */
+fun togglesPlayOnOk(keyCode: Int, controlsShown: Boolean): Boolean = !controlsShown &&
+    (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+        keyCode == KeyEvent.KEYCODE_ENTER ||
+        keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER)
